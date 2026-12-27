@@ -152,6 +152,8 @@ pub struct General {
     pub updates: bool,
     /// Enable named desktop icon groups.
     pub desktop_groups: bool,
+    /// Enable the standalone top Notch / Dynamic Island (keeps the taskbar at the bottom).
+    pub notch_enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -308,6 +310,7 @@ impl Default for General {
             welcomed: false,
             updates: true,
             desktop_groups: true,
+            notch_enabled: false,
         }
     }
 }

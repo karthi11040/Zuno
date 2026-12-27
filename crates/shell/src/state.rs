@@ -222,6 +222,7 @@ pub enum Act {
     EyeSkip,
     EyeSnooze,
     NoteCreate,
+    CurrencyRefresh,
     /// Ask for a new version now.
     LookForUpdate,
     Update,

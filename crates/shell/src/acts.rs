@@ -406,6 +406,10 @@ impl App {
                     self.dirty |= topic::VIEW;
                 }
             }
+            Act::CurrencyRefresh => {
+                crate::jobs::currency(&self.link, &self.st.cfg.feeds.currency_from);
+                self.dirty |= topic::CURRENCY;
+            }
             Act::LookForUpdate => self.look_for_update(),
             Act::Update => {
                 if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {

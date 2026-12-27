@@ -476,6 +476,8 @@ fn currency(ui: &mut Ui, mut a: Rect) {
         }
         a.cut_top(6.0);
     }
+    ui.button(a.cut_bottom(34.0), None, tr("Refresh"), Kind::Quiet, Act::CurrencyRefresh);
+    a.cut_bottom(6.0);
     ui.button(a.cut_bottom(34.0), None, tr("Swap"), Kind::Normal, Act::Set(std::rc::Rc::new(|cfg| {
         std::mem::swap(&mut cfg.feeds.currency_from, &mut cfg.feeds.currency_to);
     })));

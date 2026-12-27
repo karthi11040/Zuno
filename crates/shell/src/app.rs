@@ -629,7 +629,7 @@ impl App {
             Tick::Currency => {
                 if self.st.cfg.bar.order.contains(&Island::Currency) {
                     jobs::currency(&self.link, &self.st.cfg.feeds.currency_from);
-                    self.after(Tick::Currency, 60 * 60_000);
+                    self.after(Tick::Currency, 5 * 60_000);
                 }
             }
             Tick::Limits => {

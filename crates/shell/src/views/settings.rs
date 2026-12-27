@@ -254,6 +254,15 @@ fn rows(l: &mut List, p: Page) {
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+                if on {
+                    l.button(&format!("  ↳ {}", island_name(i)), tr("Move earlier in bar order"), "↑", Act::Set(Rc::new(move |c| {
+                        if let Some(pos) = c.bar.order.iter().position(|x| *x == i) {
+                            if pos > 0 {
+                                c.bar.order.swap(pos, pos - 1);
+                            }
+                        }
+                    })));
+                }
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -302,8 +311,8 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Notch => {
             l.section(tr("Notch / Dynamic Island"));
-            l.toggle(tr("Show at top edge (Notch mode)"), tr("Places the pill and bar at the top of the screen like a notch"), cfg.bar.edge == Edge::Top, |c| {
-                c.bar.edge = if c.bar.edge == Edge::Top { Edge::Bottom } else { Edge::Top };
+            l.toggle(tr("Enable Notch"), tr("Runs as a separate top Dynamic Island without moving your bottom taskbar"), cfg.general.notch_enabled, |c| {
+                c.general.notch_enabled ^= true;
             });
             l.toggle(tr("Show notifications in pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
