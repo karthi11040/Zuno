@@ -2,11 +2,11 @@
 use crate::search;
 use crate::state::*;
 use crate::ui::*;
-use smooth_compose::painter::Shared;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
-use smooth_core::removal::{self, Remove};
-use smooth_core::stash::StashKind;
+use zuno_compose::painter::Shared;
+use zuno_core::i18n::tr;
+use zuno_core::rect;
+use zuno_core::removal::{self, Remove};
+use zuno_core::stash::StashKind;
 
 struct Item {
     glyph: char,
@@ -58,7 +58,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
                 // Explorer is also the desktop.
-                if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+                if !id.eq_ignore_ascii_case(zuno_core::tasks::EXPLORER) {
                     v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
                 }
             }
@@ -84,10 +84,61 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Zone(id, Some(path)) => vec![
+            i(g::WINDOW, tr("Open"), Act::Url(path.clone())),
+            i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())),
+            None,
+            i(g::CLOSE, tr("Take out of the group"), Act::ZoneTake(*id, path.clone())),
+        ],
+        Menu::Zone(id, None) if st.zones.iter().any(|z| z.id == *id && z.kind != zuno_core::zones::Kind::Group) => {
+            use zuno_core::zones::Kind as Tile;
+            let Some(z) = st.zones.iter().find(|z| z.id == *id) else { return vec![] };
+            let mut v = vec![];
+            if z.kind == Tile::Photo {
+                let pics = super::zone::pictures(z);
+                v.push(i(g::ADD, tr("Add a picture"), Act::ChooseIcon(format!("zone:{id}"))));
+                if !pics.is_empty() {
+                    let cur = pics[z.picture(pics.len(), st.now)].clone();
+                    if pics.len() > 1 {
+                        v.push(i(g::RIGHT, tr("Next picture"), Act::PhotoNext(*id)));
+                        let how = if z.rotate { tr("Keep this picture") } else { tr("Change every 5 minutes") };
+                        v.push(i(g::PICTURE, how, Act::PhotoRotate(*id)));
+                    }
+                    v.push(bad(g::DELETE, tr("Delete photo"), Act::PhotoRemove(*id, cur)));
+                }
+            }
+            if matches!(z.kind, Tile::Clock | Tile::Calendar | Tile::System | Tile::Photo) {
+                let style = super::zone::style_label(z);
+                v.push(i(g::BRUSH, &format!("{}: {style}", tr("Theme")), Act::ZoneStyle(*id, None)));
+            }
+            if !v.is_empty() {
+                v.push(None);
+            }
+            let pct = (z.opacity * 100.0).round() as i32;
+            v.push(i(g::SETTINGS, &format!("{} ({pct}%)", tr("Customize & opacity")), Act::ZoneRename(*id)));
+            v.push(i(g::APPS, tr("Add a widget"), Act::Open(What::Settings(Page::Groups))));
+            v.push(None);
+            v.push(bad(g::DELETE, tr("Remove"), Act::ZoneRemove(*id)));
+            v
+        }
+        Menu::Zone(id, None) => {
+            let key = format!("zone:{id}");
+            let own = st.zones.iter().any(|z| z.id == *id && z.icon.is_some());
+            let icon = if own { i(g::RESTART, tr("Original icon"), Act::ResetIcon(key)) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(key)) };
+            vec![
+                i(g::ADD, tr("New group"), Act::ZoneNew),
+                i(g::APPS, tr("Add a widget"), Act::Open(What::Settings(Page::Groups))),
+                icon,
+                i(g::EDIT, tr("Rename"), Act::ZoneRename(*id)),
+                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Groups))),
+                None,
+                bad(g::DELETE, tr("Remove the group"), Act::ZoneRemove(*id)),
+            ]
+        }
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
-                v = vec![i(g::DOWNLOAD, tr("Update Smooth"), Act::Open(What::Update)), None];
+                v = vec![i(g::DOWNLOAD, tr("Update Zuno"), Act::Open(What::Update)), None];
             }
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
@@ -99,6 +150,87 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 i(g::CLOSE, tr("Quit"), Act::Quit),
             ]);
             v
+        }
+        Menu::System => {
+            let mut v = vec![
+                i(g::SEARCH, tr("Start and search"), Act::Toggle(What::Start)),
+                i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
+                i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+            ];
+            if st.update.newer().is_some() {
+                v.push(i(g::DOWNLOAD, tr("Update Zuno"), Act::Open(What::Update)));
+            }
+            v.extend([
+                None,
+                i(g::MOON, tr("Sleep"), Act::Session(Session::Sleep)),
+                i(g::RESTART, tr("Restart"), Act::Session(Session::Restart)),
+                i(g::POWER, tr("Shut down"), Act::Session(Session::ShutDown)),
+                None,
+                i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
+                i(g::SIGN_OUT, tr("Sign out"), Act::Session(Session::SignOut)),
+            ]);
+            v
+        }
+        Menu::Top(tab) => {
+            let (front_id, _) = st.front_app();
+            let active_win = (st.active != 0 && st.owner.contains_key(&st.active)).then_some(st.active);
+            match tab {
+                TopMenu::File => {
+                    let mut v = vec![];
+                    if let Some(id) = front_id.filter(|id| !id.starts_with("steam:")) {
+                        v.push(i(g::ADD, tr("New window"), Act::NewWindow(id)));
+                    } else {
+                        v.push(i(g::FOLDER, "Explorer", Act::Url("explorer.exe".into())));
+                    }
+                    v.push(i(g::SEARCH, tr("Start and search"), Act::Toggle(What::Start)));
+                    v.push(i(g::EDIT, tr("New note"), Act::Open(What::Notepad)));
+                    v.push(None);
+                    if let Some(h) = active_win {
+                        v.push(i(g::CLOSE, tr("Close"), Act::CloseWindow(h)));
+                    }
+                    v.push(i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))));
+                    v
+                }
+                TopMenu::Edit => vec![
+                    i(g::PASTE, tr("Clipboard"), Act::Toggle(What::Clips)),
+                    i(g::EDIT, tr("Notes"), Act::Toggle(What::Widget(zuno_core::config::Island::Notes))),
+                    i(g::PICKER, tr("Colour picker"), Act::ColorPicker),
+                ],
+                TopMenu::View => vec![
+                    i(g::BRUSH, tr("Appearance"), Act::Open(What::Settings(Page::Look))),
+                    i(g::APPS, tr("Bar"), Act::Open(What::Settings(Page::Bar))),
+                    None,
+                    i(g::FOLDER, tr("Desktop groups"), Act::Set(std::rc::Rc::new(|c| c.general.desktop_groups ^= true))),
+                    i(g::WINDOW, tr("Floating panels"), Act::Set(std::rc::Rc::new(|c| c.bar.floating_panels ^= true))),
+                ],
+                TopMenu::Go => vec![
+                    i(g::HOME, tr("Home"), Act::Toggle(What::Home)),
+                    i(g::SEARCH, tr("Start and search"), Act::Toggle(What::Start)),
+                    i(g::INFO, tr("Quick settings"), Act::Toggle(What::Quick(Quick::Main))),
+                    None,
+                    i(g::SUN, tr("Weather"), Act::Toggle(What::Weather)),
+                    i(g::BOLT, tr("AI limits"), Act::Toggle(What::Widget(zuno_core::config::Island::Ai))),
+                    i(g::CLOCK, tr("Screen time"), Act::Toggle(What::Widget(zuno_core::config::Island::ScreenTime))),
+                ],
+                TopMenu::Window => {
+                    let mut v = vec![i(g::APPS, tr("Switch windows"), Act::Open(What::Switcher))];
+                    if let Some(id) = front_id {
+                        if !st.windows_on(&id, monitor).is_empty() {
+                            v.push(i(g::WINDOW, tr("All windows"), Act::Windows(id)));
+                        }
+                    }
+                    if let Some(h) = active_win {
+                        v.push(None);
+                        v.push(i(g::DOWN, tr("Minimize"), Act::Minimize(h)));
+                        v.push(i(g::CLOSE, tr("Close"), Act::CloseWindow(h)));
+                    }
+                    v
+                }
+                TopMenu::Help => {
+                    let update = if st.update.newer().is_some() { i(g::DOWNLOAD, tr("Update Zuno"), Act::Open(What::Update)) } else { i(g::DOWNLOAD, tr("Look for a new one"), Act::LookForUpdate) };
+                    vec![i(g::KEYBOARD, tr("Shortcuts"), Act::Open(What::Settings(Page::Keys))), i(g::INFO, tr("About"), Act::Open(What::Settings(Page::About))), None, update]
+                }
+            }
         }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),

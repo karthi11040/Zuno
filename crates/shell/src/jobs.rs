@@ -1,17 +1,4 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
-use smooth_core::agents::Agent;
-use smooth_core::color::Color;
-use smooth_core::date::{self, Date};
-use smooth_core::feeds::{self, Town, Weather};
-use smooth_core::i18n::tr;
-use smooth_core::ics::{self, Event};
-use smooth_core::removal::Remove;
-use smooth_core::stash::{is_shot, Picture, StashKind};
-use smooth_core::usage::{self, Plan};
-use smooth_platform as os;
-use smooth_platform::image::Pixels;
-use smooth_platform::util::{data_dir, hwnd, thread, to_local};
-use smooth_platform::Post;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -19,9 +6,23 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+use zuno_core::color::Color;
+use zuno_core::date::{self, Date};
+use zuno_core::feeds::{self, Town, Weather};
+use zuno_core::i18n::tr;
+use zuno_core::ics::{self, Event};
+use zuno_core::removal::Remove;
+use zuno_core::stash::{is_shot, Picture, StashKind};
+use zuno_core::usage::{self, Plan};
+use zuno_platform as os;
+use zuno_platform::image::Pixels;
+use zuno_platform::util::{data_dir, hwnd, thread, to_local};
+use zuno_platform::Post;
 
 /// Everything that arrives from other threads.
 pub enum Msg {
+    /// A glyph and a line about a device, once its name is known.
+    Device(char, String),
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
@@ -46,7 +47,7 @@ pub enum Msg {
     /// Installed apps changed on this computer.
     AppsChanged,
     /// What is pinned to the Windows taskbar.
-    Pins(Vec<smooth_core::tasks::Shortcut>),
+    Pins(Vec<zuno_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -55,16 +56,18 @@ pub enum Msg {
     Events(Vec<Event>),
     Github(Vec<(Date, u8, u32)>),
     Currency(Option<feeds::Rates>),
+    /// The words of the song with this title and artist.
+    Lyrics((String, String), zuno_core::lyrics::Lines),
     Limits(Vec<Plan>, Found),
     Release(crate::update::Answer),
     /// How much of the new version is here, 0–1.
     Fetched(f32),
     /// It is in place, or what went wrong.
     Updated(Result<(), String>),
-    /// The threads of T3 Code, if they could be read.
-    Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// Wallpaper or Personalize settings changed on disk or in the registry.
+    WallpaperChanged,
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -180,7 +183,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
             let what = if shot { tr("Screenshot") } else { tr("Picture") };
             let path = own.join(format!("{what} {}.png", date::stamp(os::util::local_now())));
             match png {
-                Some(b) => smooth_core::store::write_atomic(&path, b).ok()?,
+                Some(b) => zuno_core::store::write_atomic(&path, b).ok()?,
                 None => os::image::save_png(&path, p).ok()?,
             }
             path
@@ -225,7 +228,7 @@ pub fn apps(link: &Link) {
                 v.push(g);
             }
         }
-        v.sort_by_key(|a| a.name.chars().flat_map(|c| smooth_core::search::fold(c).to_lowercase()).collect::<String>());
+        v.sort_by_key(|a| a.name.chars().flat_map(|c| zuno_core::search::fold(c).to_lowercase()).collect::<String>());
         // A newer scan has started in the meantime.
         if APPS.load(SeqCst) == turn {
             link.send(Msg::Apps(v));
@@ -307,8 +310,8 @@ pub fn weather(link: &Link, t: &Town) {
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
 pub fn towns(link: &Link, name: &str) {
-    let lang = if smooth_core::i18n::polish() { "pl" } else { "en" };
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
+    let lang = if zuno_core::i18n::polish() { "pl" } else { "en" };
+    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", zuno_core::search::encode(name));
     let link = link.clone();
     thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
 }
@@ -324,7 +327,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             let copy = dir.join(format!("{:016x}.ics", hash(u)));
             let text = match os::web::get(u) {
                 Ok(t) if t.contains("BEGIN:VCALENDAR") => {
-                    let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
+                    let _ = zuno_core::store::write_atomic(&copy, t.as_bytes());
                     t
                 }
                 _ => std::fs::read_to_string(&copy).unwrap_or_default(),
@@ -338,11 +341,7 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
 fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
-pub fn github(link: &Link, user: &str) {
-    github_year(link, user, None);
-}
-
-pub fn github_year(link: &Link, user: &str, year: Option<i32>) {
+pub fn github(link: &Link, user: &str, year: Option<i32>) {
     if user.is_empty() || !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
         return;
     }
@@ -354,6 +353,27 @@ pub fn github_year(link: &Link, user: &str, year: Option<i32>) {
     thread("github", move || {
         if let Ok(t) = os::web::get(&url) {
             link.send(Msg::Github(feeds::contributions(&t)));
+        }
+    });
+}
+
+pub fn lyrics(link: &Link, song: (String, String), duration: f64) {
+    let link = link.clone();
+    thread("lyrics", move || {
+        // Fast exact lookup first (~15 KB); fall back to search if not found or missing synced lyrics.
+        let fast = zuno_core::lyrics::get_url(&song.0, &song.1, duration);
+        if let Ok(t) = os::web::get(&fast) {
+            let lines = zuno_core::lyrics::pick(&t, duration);
+            if !lines.is_empty() {
+                link.send(Msg::Lyrics(song, lines));
+                return;
+            }
+        }
+        if let Ok(t) = os::web::get(&zuno_core::lyrics::url(&song.0, &song.1)) {
+            let lines = zuno_core::lyrics::pick(&t, duration);
+            if !lines.is_empty() {
+                link.send(Msg::Lyrics(song, lines));
+            }
         }
     });
 }
@@ -382,28 +402,12 @@ fn age(p: &std::path::Path) -> Option<i64> {
 /// What the search for limits came upon.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Found {
-    /// Accounts T3 Code knows; `None` when it is not on this PC.
-    pub t3: Option<usize>,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
 
-/// Where T3 Code keeps the state of its providers, one file for each.
-fn t3_files() -> Option<Vec<PathBuf>> {
-    let dir = std::fs::read_dir(os::agents::root()?.join("caches")).ok()?;
-    let mut v: Vec<_> = dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-    v.sort();
-    Some(v)
-}
-pub fn agents(link: &Link) {
-    let link = link.clone();
-    thread("agents", move || {
-        let rows = os::agents::root().and_then(|r| os::agents::read(&r));
-        link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
-    });
-}
 /// Reads the limits the tools left on this computer, and whatever else the settings name.
-pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
+pub fn limits(link: &Link, cfg: &zuno_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
     thread("limits", move || {
         let f = claude_file();
@@ -411,15 +415,7 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         if cfg.codex {
             all.extend(codex());
         }
-        let files = t3_files();
-        let mut t3: Vec<Plan> = files.iter().flatten().filter_map(|f| usage::t3(&std::fs::read_to_string(f).ok()?)).collect();
-        // It reads all accounts together, so one that stayed behind was removed there.
-        let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
-        t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { t3: files.map(|_| t3.len()), own: vec![] };
-        if cfg.t3 {
-            all.extend(t3);
-        }
+        let mut found = Found::default();
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
                 true => usage::own(&fetched(s), s, os::util::now()),
@@ -480,7 +476,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
     let link = link.clone();
     thread("wallpaper", move || {
         let small = os::wallpaper::pixels(&os::wallpaper::current(main.0, main.1), 320, 180);
-        let accent = smooth_core::color::accent(&small.rgba());
+        let accent = zuno_core::color::accent(&small.rgba());
         let blurred = screens
             .into_iter()
             .map(|(id, x, y, w, h)| {

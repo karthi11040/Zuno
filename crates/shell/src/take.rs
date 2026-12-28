@@ -2,7 +2,6 @@
 //! own until the button is let go. That happens on another thread, so that ours goes on living and
 //! can move the picture: Windows itself draws one only over programs that ask for it.
 use crate::jobs::{Link, Msg};
-use smooth_platform::util::{cursor, thread};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use windows::core::*;
@@ -16,6 +15,7 @@ use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+use zuno_platform::util::{cursor, thread};
 
 /// What is being dragged.
 pub enum Load {

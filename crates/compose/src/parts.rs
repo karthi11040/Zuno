@@ -3,15 +3,15 @@
 use crate::gfx::{Gfx, Layer};
 use crate::glass::{fade, go, put, span, ui_color};
 use crate::painter::TextStyle;
-use smooth_motion::Spring;
-use smooth_shapes::color::Color;
-use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 use windows::core::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
+use zuno_motion::Spring;
+use zuno_shapes::color::Color;
+use zuno_shapes::{rect, Rect};
 
 fn v2(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }

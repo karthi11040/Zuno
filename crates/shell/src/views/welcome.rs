@@ -1,10 +1,10 @@
 //! The first run: three short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Edge, Theme};
-use smooth_core::i18n::tr;
-use smooth_core::{rect, Rect};
 use std::rc::Rc;
+use zuno_core::config::{Edge, Theme};
+use zuno_core::i18n::tr;
+use zuno_core::{rect, Rect};
 
 pub const SIZE: (f32, f32) = (520.0, 400.0);
 
@@ -21,7 +21,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
         0 => {
             mark(ui, rect(a.x, a.y, 44.0, 44.0));
             a.cut_top(62.0);
-            ui.text(&format!("{} {}", tr("This is"), smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
+            ui.text(&format!("{} {}", tr("This is"), zuno_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(6.0);
             let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
             a.cut_top(h + 20.0);
@@ -87,9 +87,9 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
 }
 /// The mark of the app: four drops around a point.
 pub fn mark(ui: &Ui, r: Rect) {
-    let dark = smooth_core::color::Color::parse("#0b0b1a").unwrap();
-    let purple = smooth_core::color::Color::parse("#a83bff").unwrap();
-    let cyan = smooth_core::color::Color::parse("#00d4ff").unwrap();
+    let dark = zuno_core::color::Color::parse("#0b0b1a").unwrap();
+    let purple = zuno_core::color::Color::parse("#a83bff").unwrap();
+    let cyan = zuno_core::color::Color::parse("#00d4ff").unwrap();
     ui.p.fill(r, r.w * 0.28, dark);
     ui.p.fill_gradient(r.inset(r.w * 0.14, r.h * 0.14), r.w * 0.14, &[(0.0, purple.alpha(0.22)), (1.0, cyan.alpha(0.22))], true);
     ui.center("Z", r, r.h * 0.68, 700, cyan.mix(purple, 0.4));

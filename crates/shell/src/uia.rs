@@ -11,9 +11,6 @@ use crate::state::{Act, Field, What};
 use crate::surface::Place;
 use crate::ui::Role;
 use crate::win::{self, Ev};
-use smooth_core::config::Island;
-use smooth_core::Rect;
-use smooth_platform::util::{hwnd, id as handle};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -24,6 +21,9 @@ use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayPutElement};
 use windows::Win32::System::Variant::{VARIANT, VT_I4};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+use zuno_core::config::Island;
+use zuno_core::Rect;
+use zuno_platform::util::{hwnd, id as handle};
 
 /// What somebody wants from a place.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,7 +79,8 @@ fn surface_no(s: Slot) -> usize {
         Slot::Menu => 1,
         Slot::Sheet => 2,
         Slot::Pop => 3,
-        Slot::Bar(i) => 4 + Island::ALL.iter().position(|x| *x == i).unwrap_or(0),
+        Slot::MenuBar => 4,
+        Slot::Bar(i) => 5 + Island::ALL.iter().position(|x| *x == i).unwrap_or(0),
     }
 }
 fn encode(s: Slot, p: Place) -> usize {
@@ -94,7 +95,8 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
         1 => Slot::Menu,
         2 => Slot::Sheet,
         3 => Slot::Pop,
-        n => Slot::Bar(*Island::ALL.get(n.checked_sub(4)?)?),
+        4 => Slot::MenuBar,
+        n => Slot::Bar(*Island::ALL.get(n.checked_sub(5)?)?),
     };
     let n = id & 0x3ffff;
     Some((slot, if id >> 19 & 1 == 1 { Place::Body(n) } else { Place::Chrome(n) }))
@@ -104,9 +106,11 @@ pub fn decode(id: usize) -> Option<(Slot, Place)> {
 pub fn publish(a: &App) {
     let all = a.screens.iter().map(|s| {
         let mut out = Snap::default();
-        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
+        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::MenuBar].into_iter().chain(s.bar.iter().map(|b| Slot::Bar(b.0)));
         for slot in slots {
-            let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i))) else { continue };
+            let Some(f) = s.surface(slot).filter(|_| !matches!(slot, Slot::Bar(i) if !s.side.shows(i)) && (slot != Slot::MenuBar || s.side.shows(Island::Status))) else {
+                continue;
+            };
             let group = surface_no(slot) << 20 | GROUP;
             let px = |r: Rect| crate::surface::px(r, s.scale);
             let node = Node { id: group, parent: 0, name: crate::views::title(&a.st, &f.what), role: None, r: px(f.rect), value: 0.0, text: None, secret: false, hidden: false };
@@ -232,7 +236,7 @@ impl IRawElementProviderSimple_Impl for Root_Impl {
     }
     fn GetPropertyValue(&self, p: UIA_PROPERTY_ID) -> Result<VARIANT> {
         Ok(match p {
-            UIA_NamePropertyId => VARIANT::from(smooth_core::APP),
+            UIA_NamePropertyId => VARIANT::from(zuno_core::APP),
             UIA_ControlTypePropertyId => VARIANT::from(UIA_PaneControlTypeId.0),
             UIA_IsKeyboardFocusablePropertyId => VARIANT::from(true),
             _ => VARIANT::default(),
@@ -462,7 +466,7 @@ mod tests {
     use super::*;
     #[test]
     fn numbers_lead_back_to_places() {
-        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));
+        let slots = [Slot::Menu, Slot::Sheet, Slot::Pop, Slot::MenuBar].into_iter().chain(Island::ALL.iter().map(|i| Slot::Bar(*i)));
         for s in slots {
             for p in [Place::Chrome(0), Place::Chrome(7), Place::Body(0), Place::Body(900)] {
                 assert_eq!(decode(encode(s, p)), Some((s, p)));

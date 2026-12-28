@@ -10,17 +10,17 @@ use crate::take::{self, Load};
 use crate::ui::Ui;
 use crate::views::{clips, topic};
 use crate::win;
-use smooth_compose::Bitmap;
-use smooth_core::config::Island;
-use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, Sort, StashKind};
-use smooth_platform::image::Pixels;
-use smooth_platform::{apps, clipboard, keys, util, wins};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use zuno_compose::Bitmap;
+use zuno_core::config::Island;
+use zuno_core::edit::TextBox;
+use zuno_core::i18n::tr;
+use zuno_core::rect;
+use zuno_core::stash::{is_shot, Picture, Sort, StashKind};
+use zuno_platform::image::Pixels;
+use zuno_platform::{apps, clipboard, keys, util, wins};
 
 /// On its way to where the user was writing.
 pub struct Pasting {
@@ -125,14 +125,21 @@ impl App {
         self.after(Tick::Save, 500);
         self.dirty |= topic::LISTS;
     }
-    /// Large pictures come in one by one while somebody goes through the list.
+    /// Large pictures and idle panel thumbnails come in on demand and leave once the panel closes.
     pub fn thin_out(&mut self) {
         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
-        let open = matches!(self.panel(), Some(What::Clips | What::Shot));
+        let panel = self.panel().cloned();
+        let open_clip = matches!(panel, Some(What::Clips | What::Shot));
+        let open_wall = panel == Some(What::Widget(Island::Wallpaper));
         let mut icons = self.st.icons.borrow_mut();
         let n = icons.keys().filter(|k| k.starts_with(BIG)).count();
-        if !open && n > 0 || n > LARGE {
+        if !open_clip && n > 0 || n > LARGE {
             icons.retain(|k, _| !k.starts_with(BIG) || shot.as_ref() == Some(k));
+        }
+        if panel.is_none() {
+            icons.retain(|k, v| v.is_some() && !k.starts_with("preview:") && !k.starts_with("wall:"));
+        } else if !open_wall {
+            icons.retain(|k, _| !k.starts_with("wall:"));
         }
     }
 
@@ -320,6 +327,9 @@ impl App {
         let away = !self.motion.flight().is_zero();
         let until = now + SHOT_SHOW + self.motion.flight();
         self.st.shot = Some(Shot { id, until, away });
+        // Beside something else there is no place to fly to.
+        let away = away && self.st.pill() == Pill::Shot;
+        self.st.shot = Some(Shot { id, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
     }
@@ -415,7 +425,7 @@ impl App {
                 None => {
                     let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h });
                     let c = ui.c;
-                    ui.p.fill(a, 13.0, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
+                    ui.p.fill(a, 13.0, if c.dark { zuno_core::color::rgb(0x26262b) } else { zuno_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);
                     clips::tile(&ui, &item, r.cut_left(30.0), 9.0);
                     r.cut_left(9.0);

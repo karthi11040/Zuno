@@ -1,6 +1,6 @@
-//! Print what the modules see. `cargo run -p smooth-platform --example probe -- wins apps`
-use smooth_platform::*;
+//! Print what the modules see. `cargo run -p zuno-platform --example probe -- wins apps`
 use std::time::Instant;
+use zuno_platform::*;
 fn show<T: std::fmt::Debug>(what: &'static str) -> Post<T> {
     std::sync::Arc::new(move |v| println!("{what}: {v:?}"))
 }
@@ -133,7 +133,7 @@ fn main() {
                     println!("{f}");
                 }
                 let mut x = wallpaper::pixels(&p, 320, 180);
-                println!("accent {:?}", smooth_core::color::accent(&x.rgba()).map(|c| c.hex()));
+                println!("accent {:?}", zuno_core::color::accent(&x.rgba()).map(|c| c.hex()));
                 x.blur(8);
                 println!("{} choices", wallpaper::choices(60).len());
             }

@@ -1,10 +1,6 @@
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
-use smooth_core::i18n::tr;
-use smooth_core::store::write_atomic;
-use smooth_core::APP;
-use smooth_platform::{apps, taskbar, util};
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -16,13 +12,17 @@ use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use zuno_core::i18n::tr;
+use zuno_core::store::write_atomic;
+use zuno_core::APP;
+use zuno_platform::{apps, taskbar, util};
 
 type Done = windows::core::Result<()>;
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 /// Task Manager's switch for it.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Smooth";
+const REMOVE: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Zuno";
 
 fn exe() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
@@ -49,10 +49,10 @@ fn folder(var: &str, rest: &str) -> PathBuf {
     PathBuf::from(std::env::var_os(var).unwrap_or_default()).join(rest)
 }
 fn home() -> PathBuf {
-    folder("LOCALAPPDATA", r"Programs\Smooth")
+    folder("LOCALAPPDATA", r"Programs\Zuno")
 }
 fn shortcut() -> PathBuf {
-    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Smooth.lnk")
+    folder("APPDATA", r"Microsoft\Windows\Start Menu\Programs\Zuno.lnk")
 }
 
 /// Ask the running copy to leave, and wait until its file is free.
@@ -132,7 +132,7 @@ pub fn uninstall() -> Done {
     }
     util::reg_delete_tree(HKEY_CURRENT_USER, REMOVE);
     // A folder chosen by a variable may hold more than our files.
-    let ours = std::env::var_os("SMOOTH_HOME").is_none() && util::data_dir().exists();
+    let ours = std::env::var_os("ZUNO_HOME").is_none() && util::data_dir().exists();
     if ours && ask(tr("Delete your settings, notes and lists too?"), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES {
         let _ = std::fs::remove_dir_all(util::data_dir());
     }
@@ -150,7 +150,7 @@ pub fn uninstall() -> Done {
 }
 
 pub fn failed(e: &Error) {
-    if std::env::var_os("SMOOTH_TEST").is_some() {
+    if std::env::var_os("ZUNO_TEST").is_some() {
         return eprintln!("{e}");
     }
     unsafe {
@@ -191,7 +191,22 @@ fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
     m.get("statusLine")?.get("command")?.as_str()
 }
 pub fn claude_ready() -> bool {
-    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG)))
+    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG) && program_of(c).is_file()))
+}
+/// The program a status line of ours starts.
+fn program_of(line: &str) -> PathBuf {
+    PathBuf::from(line.split(FLAG).next().unwrap_or("").trim().trim_matches('"'))
+}
+/// Whether a status line of ours starts a program that is gone, or what this one was called before.
+fn outdated(program: &Path) -> bool {
+    !program.is_file() || !program.file_stem().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with("zuno"))
+}
+/// After the program was moved or renamed, the line the user once asked for still names the old one.
+pub fn claude_mend() {
+    let stale = read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG) && outdated(&program_of(c))));
+    if stale {
+        let _ = claude_setup();
+    }
 }
 /// Called only when the user asks for it.
 pub fn claude_setup() -> Result<(), String> {
@@ -207,7 +222,7 @@ pub fn claude_setup() -> Result<(), String> {
             let _ = std::fs::remove_file(earlier_line());
         }
     }
-    let copy = p.with_extension("json.before-smooth");
+    let copy = p.with_extension("json.before-zuno");
     if p.exists() && !copy.exists() {
         std::fs::copy(&p, &copy).map_err(|e| e.to_string())?;
     }
@@ -250,7 +265,7 @@ fn git_bash() -> Option<PathBuf> {
 pub fn claude_line() {
     let mut json = String::new();
     let _ = std::io::stdin().read_to_string(&mut json);
-    let plan = smooth_core::usage::claude(&json, util::now());
+    let plan = zuno_core::usage::claude(&json, util::now());
     if plan.is_some() {
         let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
     }
@@ -268,8 +283,8 @@ pub fn claude_line() {
         }
     }
     let v: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-    let ai = smooth_core::config::Config::load(&crate::app::file("config.toml")).ai;
-    let left = if ai.count == smooth_core::config::Count::Left { " left" } else { "" };
+    let ai = zuno_core::config::Config::load(&crate::app::file("config.toml")).ai;
+    let left = if ai.count == zuno_core::config::Count::Left { " left" } else { "" };
     let mut out = v.pointer("/model/display_name").and_then(|m| m.as_str()).unwrap_or("Claude").to_string();
     for w in plan.iter().flat_map(|p| &p.windows) {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);

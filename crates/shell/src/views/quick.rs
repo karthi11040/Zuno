@@ -2,10 +2,10 @@
 use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
-use smooth_core::{rect, Rect};
-use smooth_platform::power::Mode;
 use std::rc::Rc;
+use zuno_core::i18n::tr;
+use zuno_core::{rect, Rect};
+use zuno_platform::power::Mode;
 
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
@@ -35,18 +35,18 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     s.tip = Some(tip);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
-fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
+fn brightness(st: &State, ctx: Ctx) -> Option<&zuno_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
 }
 
 #[test]
 fn brightness_never_controls_a_different_screen() {
-    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+    let look = zuno_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-    st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
+    st.screens.push(zuno_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
-    st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
+    st.screens.push(zuno_platform::power::Screen { monitor: 1, level: 0.3 });
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
@@ -91,15 +91,24 @@ pub fn draw(ui: &mut Ui, q: Quick) {
     }
 }
 
-fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
+fn head_with_refresh(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>, refresh: Option<Act>) {
     let mut h = a.cut_top(36.0);
     a.cut_top(12.0);
     ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(Quick::Main)));
     h.cut_left(8.0);
     if let Some((on, act)) = switch {
         ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
+        h.cut_right(4.0);
+    }
+    if let Some(act) = refresh {
+        ui.icon_button(h.cut_right(32.0).center(28.0, 28.0), g::RESTART, tr("Refresh"), act);
+        h.cut_right(4.0);
     }
     ui.text(title, h, 15.0, 600, ui.c.text);
+}
+
+fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
+    head_with_refresh(ui, a, title, switch, None);
 }
 
 /// A wide tile: the left part switches, the arrow leads further.
@@ -164,13 +173,15 @@ fn main(ui: &mut Ui, mut a: Rect) {
         ),
     }
     let bt = n.bluetooth.unwrap_or(false);
-    let sub = match n.devices.iter().find(|d| d.connected) {
+    let bt_dev = n.devices.iter().find(|d| d.connected);
+    let bt_icon = if bt { bt_dev.map_or(g::BLUETOOTH, |d| g::gear(d.gear)) } else { g::BLUETOOTH };
+    let sub = match bt_dev {
         _ if n.bluetooth.is_none() => tr("Not available"),
         _ if !bt => tr("Off"),
         Some(d) => &d.name,
         None => tr("On"),
     };
-    wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+    wide(ui, row[1], bt_icon, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);
     let row = a.cut_top(62.0).columns(2, 8.0);
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
@@ -233,7 +244,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some(b) = &st.battery {
         ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
         foot.cut_left(6.0);
-        let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
+        let left = b.minutes.map(|m| format!(" · {}", zuno_core::date::span(m as i64 * 60))).unwrap_or_default();
         ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
     } else if let Some(m) = st.in_use.microphone.first() {
         ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
@@ -250,7 +261,7 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
         (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
         (g::BRUSH, if c.dark { tr("Dark") } else { tr("Light") }, Some(c.dark), {
             let dark = c.dark;
-            Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }))
+            Act::Set(Rc::new(move |c| c.look.theme = if dark { zuno_core::config::Theme::Light } else { zuno_core::config::Theme::Dark }))
         }),
         (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
         (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
@@ -272,7 +283,7 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
-    head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))));
+    head_with_refresh(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))), on.then_some(Act::NetRefresh));
     let foot = a.cut_bottom(36.0);
     ui.button(foot, None, tr("Network settings"), Kind::Normal, Act::Url("ms-settings:network-wifi".into()));
     a.cut_bottom(10.0);
@@ -292,7 +303,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
+    head_with_refresh(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))), on.then_some(Act::NetRefresh));
     let foot = a.cut_bottom(36.0);
     ui.button(foot, Some(g::ADD), tr("Devices"), Kind::Normal, Act::Url("ms-settings:bluetooth".into()));
     a.cut_bottom(10.0);
@@ -323,7 +334,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
         } else if b.plugged {
             tr("Plugged in").to_string()
         } else {
-            b.minutes.map_or(tr("On battery").to_string(), |m| format!("{} {}", smooth_core::date::span(m as i64 * 60), tr("left")))
+            b.minutes.map_or(tr("On battery").to_string(), |m| format!("{} {}", zuno_core::date::span(m as i64 * 60), tr("left")))
         };
         ui.text(&sub, rect(r.x, r.cy() + 2.0, r.w, 18.0), 12.5, 400, c.dim);
     }
@@ -374,10 +385,17 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Wifi => {
             for w in &st.net.networks {
-                let r = a.cut_top(48.0).inset(0.0, 2.0);
+                let row = a.cut_top(48.0).inset(0.0, 2.0);
                 let ask = w.secure && !w.known;
-                ui.spot(r, &w.ssid, 12.0, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
-                let mut r = r.inset(12.0, 0.0);
+                let mut r = row.inset(12.0, 0.0);
+                if w.connected {
+                    let btn_w = ui.p.measure(tr("Disconnect"), 11.5, 600) + 18.0;
+                    let btn = r.cut_right(btn_w).center(btn_w, 26.0);
+                    ui.button(btn, None, tr("Disconnect"), Kind::Normal, Act::Disconnect);
+                    r.cut_right(8.0);
+                } else {
+                    ui.spot(row, &w.ssid, 12.0, Act::Connect(w.ssid.clone(), ask)).role = Role::Radio(false);
+                }
                 ui.p.icon(g::WIFI[(w.signal as usize / 25).clamp(1, 4)], r.cut_left(20.0), 16.0, if w.connected { c.accent } else { c.text });
                 r.cut_left(12.0);
                 if w.secure {
@@ -402,14 +420,23 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let mut r = a.cut_top(48.0).inset(12.0, 2.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
+                let row = a.cut_top(48.0).inset(0.0, 2.0);
+                let mut r = row.inset(12.0, 0.0);
+                if d.connected {
+                    let btn_w = ui.p.measure(tr("Disconnect"), 11.5, 600) + 18.0;
+                    let btn = r.cut_right(btn_w).center(btn_w, 26.0);
+                    ui.button(btn, None, tr("Disconnect"), Kind::Normal, Act::BtDisconnect(d.id.clone(), d.addr, d.is_le));
+                    r.cut_right(6.0);
+                } else {
+                    ui.spot(row, &d.name, 12.0, Act::BtConnect(d.id.clone(), d.addr, d.is_le)).role = Role::Radio(false);
+                }
+                ui.p.icon(g::gear(d.gear), r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
                 r.cut_left(12.0);
                 if let Some(b) = d.battery {
-                    ui.right(&format!("{b}%"), r.cut_right(44.0), 12.5, 600, c.dim);
+                    ui.right(&format!("{b}%"), r.cut_right(38.0), 12.0, 600, c.dim);
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
-                ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
+                ui.text(if d.connected { tr("Connected") } else { tr("Click to connect") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
             }
         }
         Quick::Sound => {
@@ -470,14 +497,14 @@ mod tests {
 
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = zuno_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main);
         st.mixer = true;
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 56.0);
-        st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
+        st.sound.sessions = vec![zuno_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
         assert_eq!(size(&st, ctx, Quick::Main), closed);
         assert_eq!(session_height(&st), 560.0);
     }

@@ -48,7 +48,7 @@ impl PartialEq for Track {
         same_cover
             && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_next, self.can_prev, self.can_seek, self.sources)
                 == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_next, o.can_prev, o.can_seek, o.sources)
-            && (self.now() - o.now()).abs() < 1.5
+            && (self.now() - o.now()).abs() < 0.35
     }
 }
 
@@ -202,18 +202,20 @@ fn read(s: &Session, song: &(String, String, Option<Arc<Pixels>>), sources: usiz
     let c = i.Controls()?;
     let t = s.GetTimelineProperties()?;
     let playing = i.PlaybackStatus()? == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing;
-    let end = t.EndTime()?.Duration as f64 / TICKS - t.StartTime()?.Duration as f64 / TICKS;
+    let start = t.StartTime()?.Duration as f64 / TICKS;
+    let end = t.EndTime()?.Duration as f64 / TICKS - start;
     // The position is as old as its timestamp says.
     let stamp = t.LastUpdatedTime()?.UniversalTime as f64 / TICKS - 11_644_473_600.0;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let age = if playing && stamp > 1e9 { (now - stamp).clamp(0.0, 6.0 * 3600.0) } else { 0.0 };
+    let pos = (t.Position()?.Duration as f64 / TICKS - start + age).max(0.0);
     Ok(Track {
         app: s.SourceAppUserModelId()?.to_string(),
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
         playing,
-        position: (t.Position()?.Duration as f64 / TICKS + age).max(0.0),
+        position: if end > 0.0 { pos.min(end) } else { pos },
         duration: end.max(0.0),
         at: Instant::now(),
         can_next: c.IsNextEnabled()?,

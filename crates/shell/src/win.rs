@@ -1,6 +1,5 @@
 //! Windows and their messages. A window procedure only writes down what happened; the program
 //! reads it later, so nothing is ever called back in the middle of something else.
-use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use windows::core::*;
@@ -12,6 +11,7 @@ use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use zuno_platform::util::{hwnd, id};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -23,6 +23,8 @@ pub enum Button {
 /// What happened, in the order it happened. The first number is the window, points are its pixels.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ev {
+    /// A device interface arrived or left: its class and path.
+    Device(bool, u128, String),
     Move(isize, i32, i32),
     Leave(isize),
     Press(isize, Button, i32, i32),
@@ -48,6 +50,8 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
+    /// A shortcut of ours, by its letter.
+    Hotkey(char),
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
@@ -110,7 +114,7 @@ pub fn text_cursor(on: bool) {
 }
 
 fn call_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("SmoothShellCall")) }
+    unsafe { RegisterWindowMessageW(w!("ZunoShellCall")) }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -188,16 +192,31 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 _ => push(Ev::Power),
             },
+            // Something with an interface came (0x8000) or went (0x8004).
+            WM_DEVICECHANGE if w.0 == 0x8000 || w.0 == 0x8004 => {
+                let d = &*(l.0 as *const DEV_BROADCAST_DEVICEINTERFACE_W);
+                if d.dbcc_devicetype == DBT_DEVTYP_DEVICEINTERFACE.0 {
+                    let mut n = 0;
+                    let name = std::ptr::addr_of!(d.dbcc_name) as *const u16;
+                    while *name.add(n) != 0 {
+                        n += 1;
+                    }
+                    let path = String::from_utf16_lossy(std::slice::from_raw_parts(name, n));
+                    push(Ev::Device(w.0 == 0x8000, d.dbcc_classguid.to_u128(), path));
+                }
+                return LRESULT(1);
+            }
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
                 WTS_SESSION_LOCK => push(Ev::Visible(false)),
                 WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
                 _ => {}
             },
+            WM_HOTKEY => push(Ev::Hotkey(w.0 as u8 as char)),
             WM_QUERYENDSESSION => {
                 push(Ev::Ending);
                 return LRESULT(1);
             }
-            WM_ENDSESSION if w.0 != 0 => smooth_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
+            WM_ENDSESSION if w.0 != 0 => zuno_platform::taskbar::give_back(std::time::Duration::from_secs(2)),
             WM_GETOBJECT => {
                 if let Some(r) = crate::uia::answer(h, w, l) {
                     return r;
@@ -215,8 +234,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-pub const CLASS: PCWSTR = w!("SmoothShell");
-const HOST: PCWSTR = w!("SmoothShellHost");
+pub const CLASS: PCWSTR = w!("ZunoShell");
+const HOST: PCWSTR = w!("ZunoShellHost");
 
 pub fn register() -> Result<()> {
     unsafe {
@@ -234,7 +253,7 @@ pub fn register() -> Result<()> {
 
 /// Instances with different data are different programs.
 fn home() -> HSTRING {
-    smooth_platform::util::data_dir().as_os_str().into()
+    zuno_platform::util::data_dir().as_os_str().into()
 }
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
@@ -242,11 +261,13 @@ pub fn host() -> Result<isize> {
         let hi = GetModuleHandleW(None)?;
         let h = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, HOST, &home(), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)?;
         let _ = RegisterShellHookWindow(h);
+        let all = DEV_BROADCAST_DEVICEINTERFACE_W { dbcc_size: size_of::<DEV_BROADCAST_DEVICEINTERFACE_W>() as u32, dbcc_devicetype: DBT_DEVTYP_DEVICEINTERFACE.0, ..Default::default() };
+        let _ = RegisterDeviceNotificationW(h.into(), &all as *const _ as _, DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES);
         let _ = RegisterPowerSettingNotification(h.into(), &windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
         // Another instance may run without our rights, or with more.
         let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
-        smooth_platform::clipboard::watch(id(h));
+        zuno_platform::clipboard::watch(id(h));
         Ok(id(h))
     }
 }
@@ -259,7 +280,7 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
-        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+        let input = CreateWindowExW(common, CLASS, &HSTRING::from(zuno_core::APP), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
             let on = BOOL(1);
@@ -269,6 +290,67 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
         }
         Ok((id(show), id(input)))
+    }
+}
+/// Ask Windows for Ctrl+Alt+Shift with each of these. One that another program has stays with it.
+pub fn hotkeys(host: isize, letters: impl Iterator<Item = char>) {
+    for c in letters {
+        unsafe {
+            let _ = RegisterHotKey(Some(hwnd(host)), c as i32, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, c as u32);
+        }
+    }
+}
+/// A window for a group on the desktop. It takes clicks but never the keyboard.
+pub fn desk(r: zuno_core::Rect) -> Result<isize> {
+    unsafe {
+        let hi = GetModuleHandleW(None)?;
+        let style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let h = CreateWindowExW(style, CLASS, &HSTRING::from(zuno_core::APP), WS_POPUP, r.x as i32, r.y as i32, r.w as i32, r.h as i32, None, None, Some(hi.into()), None)?;
+        let on = BOOL(1);
+        use windows::Win32::Graphics::Dwm::*;
+        for a in [DWMWA_USE_HOSTBACKDROPBRUSH, DWMWA_EXCLUDED_FROM_PEEK] {
+            let _ = DwmSetWindowAttribute(h, a, &on as *const _ as _, 4);
+        }
+        Ok(id(h))
+    }
+}
+pub fn put(h: isize, r: zuno_core::Rect) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(h), None, r.x as i32, r.y as i32, r.w as i32, r.h as i32, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+/// Put it right above the desktop, wherever that is: at the bottom, or lifted over all programs by
+/// "show desktop". Who has the focus says nothing about that; a menu of ours takes it too.
+/// `low`: otherwise it stays above the programs.
+pub fn settle(h: isize, low: bool) {
+    if !low {
+        return raise(h);
+    }
+    unsafe {
+        let mut after = HWND_BOTTOM;
+        if let Some(desktop) = desktop() {
+            let above = GetWindow(desktop, GW_HWNDPREV).unwrap_or_default();
+            if id(above) == h {
+                return;
+            }
+            let topmost = above.is_invalid() || GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+            after = if topmost { HWND_TOP } else { above };
+        }
+        let _ = SetWindowPos(hwnd(h), Some(after), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+/// The window that shows the desktop's icons.
+fn desktop() -> Option<HWND> {
+    unsafe {
+        let holds = |w: HWND| FindWindowExW(Some(w), None, w!("SHELLDLL_DefView"), None).is_ok();
+        let mut w = FindWindowExW(None, None, w!("WorkerW"), None).ok();
+        while let Some(worker) = w {
+            if holds(worker) {
+                return Some(worker);
+            }
+            w = FindWindowExW(None, Some(worker), w!("WorkerW"), None).ok();
+        }
+        FindWindowW(w!("Progman"), None).ok()
     }
 }
 /// Let the window take clicks in these rounded boxes (`left, top, right, bottom, radius`) only.
@@ -323,7 +405,7 @@ pub fn capture(h: Option<isize>) {
 /// Take the keyboard.
 pub fn focus(h: isize) {
     unsafe {
-        smooth_platform::util::earn_foreground();
+        zuno_platform::util::earn_foreground();
         let _ = SetForegroundWindow(hwnd(h));
         let _ = SetFocus(Some(hwnd(h)));
     }

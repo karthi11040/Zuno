@@ -91,6 +91,21 @@ pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
     rect(within(at.0 - w / 2.0, work.x, work.right() - w), within(at.1 - h / 2.0, work.y, work.bottom() - h), w, h)
 }
 
+/// Clamps a window's outer rectangle so its visible top (`outer.y + edges[1]`) stays at or below `min_top`,
+/// shrinking height only if shifting downward would push its visible bottom (`outer.bottom() - edges[3]`) past `max_bottom`.
+pub fn clamp_top(outer: Rect, edges: [f32; 4], min_top: f32, max_bottom: f32) -> Option<Rect> {
+    let vis_top = outer.y + edges[1];
+    if vis_top >= min_top {
+        return None;
+    }
+    let vis_bottom = outer.bottom() - edges[3];
+    let vis_h = (vis_bottom - vis_top).max(1.0);
+    let max_h = (max_bottom - min_top).max(1.0);
+    let new_vis_h = vis_h.min(max_h);
+    let new_outer_h = if vis_h <= max_h { outer.h } else { new_vis_h + edges[1] + edges[3] };
+    Some(rect(outer.x, min_top - edges[1], outer.w, new_outer_h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +166,16 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+    }
+    #[test]
+    fn windows_clamp_below_the_top_bar() {
+        let edges = [7.0, 0.0, 7.0, 7.0];
+        assert_eq!(clamp_top(rect(100.0, 48.0, 800.0, 600.0), edges, 48.0, 1080.0), None);
+        // Floating window near top moves down without losing its height.
+        assert_eq!(clamp_top(rect(100.0, 12.0, 800.0, 600.0), edges, 48.0, 1080.0), Some(rect(100.0, 48.0, 800.0, 600.0)));
+        // Full-height maximized window before work area update fits cleanly between min_top and max_bottom.
+        let full = rect(-8.0, -8.0, 1936.0, 1096.0);
+        let max_edges = [8.0, 8.0, 8.0, 8.0];
+        assert_eq!(clamp_top(full, max_edges, 48.0, 1080.0), Some(rect(-8.0, 40.0, 1936.0, 1048.0)));
     }
 }

@@ -15,6 +15,16 @@ pub enum Picture {
     File(String),
     Colour(u8, u8, u8),
 }
+/// Changes whenever the picture at this point does, also when the file keeps its name.
+pub fn stamp(x: i32, y: i32) -> String {
+    match current(x, y) {
+        Picture::Colour(r, g, b) => format!("{r} {g} {b}"),
+        Picture::File(f) => {
+            let at = std::fs::metadata(&f).and_then(|m| m.modified()).ok();
+            format!("{f} {at:?}")
+        }
+    }
+}
 pub fn current(x: i32, y: i32) -> Picture {
     let read = || -> Result<Picture> {
         unsafe {
@@ -114,4 +124,23 @@ pub fn choices(max: usize) -> Vec<String> {
     }
     out.truncate(max);
     out
+}
+
+/// Wakes at zero idle cost whenever Windows changes the wallpaper, slideshow image, or Personalize theme.
+pub fn watch(post: crate::Post<()>) {
+    use windows::Win32::Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE};
+    use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_NOTIFY_CHANGE_LAST_SET};
+    crate::util::thread("wallpaper-watch", move || {
+        let mut sources = vec![];
+        if let Some(a) = std::env::var_os("APPDATA") {
+            let dir = std::path::Path::new(&a).join(r"Microsoft\Windows\Themes");
+            if dir.is_dir() {
+                sources.extend(crate::util::WatchSource::dir(&dir, true, FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE));
+            }
+        }
+        for path in [r"Control Panel\Desktop", r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"] {
+            sources.extend(crate::util::WatchSource::reg(HKEY_CURRENT_USER, path, REG_NOTIFY_CHANGE_LAST_SET));
+        }
+        crate::util::watch_loop(sources, None, post);
+    });
 }

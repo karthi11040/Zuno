@@ -7,6 +7,7 @@ use windows::Devices::Bluetooth::*;
 use windows::Devices::Enumeration::*;
 use windows::Devices::Radios::*;
 use windows::Networking::Connectivity::*;
+use windows::Win32::Devices::Bluetooth::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WiFi::*;
 
@@ -23,9 +24,52 @@ pub struct Wifi {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    pub id: String,
     pub name: String,
+    pub addr: u64,
+    pub is_le: bool,
     pub connected: bool,
     pub battery: Option<u8>,
+    pub gear: Gear,
+}
+/// What sort of thing a Bluetooth device is.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Gear {
+    #[default]
+    Other,
+    Earbuds,
+    Headphones,
+    Speaker,
+    Phone,
+    Computer,
+    Controller,
+    Keyboard,
+    Mouse,
+}
+/// From the class of device it announces (0 when it does not) and from its name, which alone tells
+/// earbuds from headphones.
+fn gear(class: u32, name: &str) -> Gear {
+    let name = name.to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|w| name.contains(w));
+    let (major, minor) = (class >> 8 & 0x1f, class >> 2 & 0x3f);
+    match (major, minor) {
+        (1, _) => Gear::Computer,
+        (2, _) => Gear::Phone,
+        _ if says(&["airpod", "earpod", "buds", "pods", "airbass", "airdopes", "tws"]) => Gear::Earbuds,
+        (4, 5 | 7 | 10) => Gear::Speaker,
+        (4, _) => Gear::Headphones,
+        // A peripheral says what it is in two ways: the upper bits for typing and pointing.
+        (5, m) if m & 0x10 != 0 => Gear::Keyboard,
+        (5, m) if m & 0x20 != 0 => Gear::Mouse,
+        (5, m) if matches!(m & 0x0f, 1 | 2) => Gear::Controller,
+        _ if says(&["speaker", "soundbar", "boom", "jbl", "bose"]) => Gear::Speaker,
+        _ if says(&["headphone", "headset"]) => Gear::Headphones,
+        _ if says(&["phone"]) => Gear::Phone,
+        _ if says(&["mouse"]) => Gear::Mouse,
+        _ if says(&["keyboard"]) => Gear::Keyboard,
+        _ if says(&["controller", "gamepad"]) => Gear::Controller,
+        _ => Gear::Other,
+    }
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
@@ -47,6 +91,8 @@ pub struct Net {
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
+    /// A Bluetooth device has connected or gone.
+    Devices,
     Refresh,
     /// Look around for networks and devices.
     Scan,
@@ -56,6 +102,8 @@ pub enum Cmd {
     /// See whether joining this network has worked; so many looks are left.
     Check(String, u8),
     Disconnect,
+    BtConnect(String, u64, bool),
+    BtDisconnect(String, u64, bool),
 }
 
 fn radio(kind: RadioKind) -> Option<Radio> {
@@ -194,6 +242,30 @@ fn profile(ssid: &str, password: &str) -> String {
     format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
 }
 
+/// Says when a paired device's connection changes, for as long as the watcher is kept.
+fn watch(selector: Result<HSTRING>, send: Sender<Cmd>) -> Result<DeviceWatcher> {
+    let props: windows_collections::IIterable<HSTRING> = vec![h!("System.Devices.Aep.IsConnected").clone()].into();
+    let w = DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(&selector?, &props, DeviceInformationKind::AssociationEndpoint)?;
+    // Windows reports changes only to a watcher that listens for arrivals too.
+    w.Added(&windows::Foundation::TypedEventHandler::new(|_, _| Ok(())))?;
+    let changed = send.clone();
+    w.Updated(&windows::Foundation::TypedEventHandler::new(move |_, update: Ref<DeviceInformationUpdate>| {
+        // Updates come for all sorts of things; reading every device anew is for connections only.
+        let connection = update.as_ref().and_then(|u| u.Properties().ok()?.HasKey(h!("System.Devices.Aep.IsConnected")).ok()).unwrap_or(false);
+        if !connection {
+            return Ok(());
+        }
+        let _ = changed.send(Cmd::Devices);
+        Ok(())
+    }))?;
+    w.Removed(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+        let _ = send.send(Cmd::Devices);
+        Ok(())
+    }))?;
+    w.Start()?;
+    Ok(w)
+}
+
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
@@ -204,7 +276,21 @@ fn paired() -> Vec<Bluetooth> {
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let id = d.Id().map(|s| s.to_string()).unwrap_or_default();
+                let name = d.Name().ok()?.to_string();
+                let is_le = id.to_lowercase().contains("bluetoothle");
+                // Low energy devices have no class to ask for.
+                let (class, addr) = if is_le {
+                    let a = d.Id().and_then(|id| BluetoothLEDevice::FromIdAsync(&id)?.join()).and_then(|b| b.BluetoothAddress()).unwrap_or(0);
+                    (0, a)
+                } else {
+                    d.Id()
+                        .and_then(|id| BluetoothDevice::FromIdAsync(&id)?.join())
+                        .map(|b| (b.ClassOfDevice().and_then(|c| c.RawValue()).unwrap_or(0), b.BluetoothAddress().unwrap_or(0)))
+                        .unwrap_or((0, 0))
+                };
+                let gear = gear(class, &name);
+                Some(Bluetooth { id, name, addr, is_le, connected: on, battery: None, gear })
             })
             .collect())
     };
@@ -259,11 +345,15 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 std::mem::forget(r);
             }
         }
+        // Without this a device would be noticed only when somebody opens the list.
+        let _watching = [BluetoothDevice::GetDeviceSelectorFromPairingState(true), BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)].map(|s| watch(s, own.clone()).ok());
         let mut net = Net::default();
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
+            // Also at the start, so that what is connected already is not taken for news later.
+            let devices = scan || last.is_none() || matches!(cmd, Cmd::Devices);
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
@@ -293,7 +383,18 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     if let Some(w) = Wlan::open() {
                         WlanDisconnect(w.handle, &w.interface, None);
                     }
+                    later(&own, 800, Cmd::Scan);
                 },
+                Cmd::BtConnect(id, addr, is_le) => {
+                    bt_set_connected(&id, addr, is_le, true);
+                    later(&own, 1000, Cmd::Devices);
+                    later(&own, 2500, Cmd::Devices);
+                }
+                Cmd::BtDisconnect(id, addr, is_le) => {
+                    bt_set_connected(&id, addr, is_le, false);
+                    later(&own, 800, Cmd::Devices);
+                    later(&own, 2000, Cmd::Devices);
+                }
                 _ => {}
             }
             status(&mut net);
@@ -307,6 +408,8 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
                     }
                 }
+            }
+            if devices || net.bluetooth != Some(true) {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
             }
             if last.as_ref() != Some(&net) {
@@ -327,6 +430,46 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
         std::thread::sleep(Duration::from_millis(ms));
         let _ = tx.send(c);
     });
+}
+
+fn bt_set_connected(id: &str, addr: u64, is_le: bool, connect: bool) {
+    let services: [GUID; 4] = [
+        GUID::from_u128(0x0000110b_0000_1000_8000_00805f9b34fb), // A2DP Audio Sink
+        GUID::from_u128(0x0000111e_0000_1000_8000_00805f9b34fb), // Hands-Free
+        GUID::from_u128(0x00001108_0000_1000_8000_00805f9b34fb), // Headset
+        GUID::from_u128(0x00001124_0000_1000_8000_00805f9b34fb), // HID
+    ];
+    if !is_le && addr != 0 {
+        let mut info = BLUETOOTH_DEVICE_INFO { dwSize: std::mem::size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
+        info.Address.Anonymous.ullLong = addr;
+        let flag = if connect { BLUETOOTH_SERVICE_ENABLE } else { BLUETOOTH_SERVICE_DISABLE };
+        unsafe {
+            let _ = BluetoothGetDeviceInfo(None, &mut info);
+            for svc in &services {
+                let _ = BluetoothSetServiceState(None, &info, svc, flag);
+            }
+        }
+    }
+    if connect && !id.is_empty() {
+        let h = HSTRING::from(id);
+        if is_le {
+            let _ = BluetoothLEDevice::FromIdAsync(&h).and_then(|a| a.join()).and_then(|d| d.RequestAccessAsync()?.join());
+        } else {
+            let _ = BluetoothDevice::FromIdAsync(&h).and_then(|a| a.join()).and_then(|d| d.RequestAccessAsync()?.join());
+        }
+    }
+}
+
+#[cfg(test)]
+mod gear_tests {
+    use super::*;
+    #[test]
+    fn each_kind_of_device_is_known() {
+        let c = |major: u32, minor: u32| major << 8 | minor << 2;
+        let got =
+            [(c(2, 3), "OPPO F21 Pro"), (c(4, 6), "OnePlus Nord Buds 3r"), (c(4, 6), "WH-1000"), (c(4, 5), "ZEB-DAWN"), (0, "Boom Box"), (c(5, 0x20), "M1"), (0, "Thing")].map(|d| gear(d.0, d.1));
+        assert_eq!(got, [Gear::Phone, Gear::Earbuds, Gear::Headphones, Gear::Speaker, Gear::Speaker, Gear::Mouse, Gear::Other]);
+    }
 }
 
 #[cfg(test)]

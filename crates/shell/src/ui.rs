@@ -1,10 +1,10 @@
 //! The controls. A view is a function that draws itself and says what can be clicked;
 //! anything that has to move is declared here and carried out by the compositor.
 use crate::state::*;
-use smooth_compose::{Align, Bitmap, Painter, TextStyle};
-use smooth_core::color::{Color, Palette};
-use smooth_core::{rect, Rect};
 use std::rc::Rc;
+use zuno_compose::{Align, Bitmap, Painter, TextStyle};
+use zuno_core::color::{Color, Palette};
+use zuno_core::{rect, Rect};
 
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
@@ -29,6 +29,7 @@ pub mod g {
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
     pub const DOWNLOAD: char = '\u{E896}';
+    pub const PLUG: char = '\u{ECF0}';
     pub const DELETE: char = '\u{E74D}';
     pub const PIN: char = '\u{E718}';
     pub const UNPIN: char = '\u{E77A}';
@@ -57,6 +58,26 @@ pub mod g {
     pub const NETWORK: char = '\u{E968}';
     pub const HEADPHONES: char = '\u{E7F6}';
     pub const SPEAKER: char = '\u{E7F5}';
+    pub const EARBUDS: char = '\u{F4C0}';
+    pub const PHONE: char = '\u{E8EA}';
+    pub const COMPUTER: char = '\u{E977}';
+    pub const GAMEPAD: char = '\u{E7FC}';
+    pub const MOUSE: char = '\u{E962}';
+    /// The picture for a Bluetooth device.
+    pub fn gear(g: zuno_platform::net::Gear) -> char {
+        use zuno_platform::net::Gear;
+        match g {
+            Gear::Earbuds => EARBUDS,
+            Gear::Headphones => HEADPHONES,
+            Gear::Speaker => SPEAKER,
+            Gear::Phone => PHONE,
+            Gear::Computer => COMPUTER,
+            Gear::Controller => GAMEPAD,
+            Gear::Keyboard => KEYBOARD,
+            Gear::Mouse => MOUSE,
+            Gear::Other => BLUETOOTH,
+        }
+    }
     pub const KEYBOARD: char = '\u{E765}';
     pub const PERSON: char = '\u{E77B}';
     pub const BRUSH: char = '\u{E771}';
@@ -360,7 +381,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     /// Who a notification is from: their picture with the app in the corner, or just the app.
-    pub fn sender(&self, n: &smooth_platform::notify::Note, r: Rect) {
+    pub fn sender(&self, n: &zuno_platform::notify::Note, r: Rect) {
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
         match n.face.as_ref().filter(|_| self.p.sees(r)).and_then(|f| Some((self.st.icon(&format!("{}{}", crate::icons::FACE, f.path))?, f.round))) {
             Some((b, round)) => {
@@ -392,13 +413,12 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-        // Four drops around a point.
+        // The Z of Zuno.
         Drawn::Mark => {
-            for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let s = r.h * 0.285;
-                let q = rect(r.cx() + if dx < 0.0 { -s - 1.0 } else { 1.0 }, r.cy() + if dy < 0.0 { -s - 1.0 } else { 1.0 }, s, s);
-                p.fill(q, s * 0.38, if dx * dy > 0.0 { c.accent } else { c.accent.mix(c.text, 0.55) });
-            }
+            let (purple, cyan) = (Color::parse("#a83bff").unwrap_or(c.accent), Color::parse("#00d4ff").unwrap_or(c.accent));
+            p.fill(r, r.w * 0.28, Color::parse("#0b0b1a").unwrap_or(Color::BLACK));
+            p.fill_gradient(r.inset(r.w * 0.1, r.h * 0.1), r.w * 0.18, &[(0.0, purple.alpha(0.3)), (1.0, cyan.alpha(0.3))], true);
+            p.text("Z", r, Ui::style(r.h * 0.68, 700, cyan.mix(purple, 0.4), Align::Center));
         }
     }
 }
@@ -413,5 +433,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+    format!("{} {u}", if zuno_core::i18n::polish() { s.replace('.', ",") } else { s })
 }

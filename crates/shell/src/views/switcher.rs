@@ -1,11 +1,11 @@
-//! Alt+Tab: live pictures of every window, numbered, filtered by typing.
+//! Alt+Tab: pictures of every window with its name underneath, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
-use smooth_core::rect;
+use zuno_core::i18n::tr;
+use zuno_core::rect;
 
 const PAD: f32 = 16.0;
-const HEAD: f32 = 32.0;
+const HEAD: f32 = 36.0;
 
 /// Columns and tile size for `n` windows on this screen.
 fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
@@ -52,27 +52,31 @@ pub fn draw(ui: &mut Ui) {
         let id = st.owner.get(hwnd).cloned().unwrap_or_default();
         let r = rect(left + (i % cols) as f32 * w, a.y + (i / cols) as f32 * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
+        // The chosen one is a tinted card with a mark under it.
         if on {
-            ui.out.ring = Some((r, 16.0));
+            ui.p.fill(r, 18.0, c.accent.alpha(0.2));
+            ui.p.fill(rect(r.cx() - 16.0, r.bottom() - 4.0, 32.0, 3.0), 1.5, c.accent);
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        let s = ui.spot(r, &win.title, 18.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
-        let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
-        ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
+        let shot = rect(r.x + 7.0, r.y + 7.0, r.w - 14.0, r.h - HEAD - 7.0);
+        ui.p.fill(shot, 12.0, c.card);
+        // The icon stays for a window that has no picture to give; a picture covers it.
+        ui.picture(&IconRef::App(id.clone()), shot.center(48.0, 48.0));
+        ui.out.thumbs.push((*hwnd, shot));
+        // Under the picture: what it is, in the middle, and a way to close the chosen one.
+        let mut t = rect(r.x + 10.0, shot.bottom() + 4.0, r.w - 20.0, 22.0);
+        let end = t.cut_right(26.0);
+        if on {
+            ui.icon_button(end.center(24.0, 24.0), g::CLOSE, tr("Close"), Act::CloseWindow(*hwnd));
+        }
+        t.cut_left(26.0);
+        let w = (ui.p.measure(&win.title, 12.0, 600) + 25.0).min(t.w);
+        let mut t = rect(t.cx() - w / 2.0, t.y, w, t.h);
+        ui.picture(&IconRef::App(id), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
-        ui.icon_button(t.cut_right(22.0).center(20.0, 20.0), g::CLOSE, tr("Close"), Act::CloseWindow(*hwnd));
-        if i < 9 {
-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
-        }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-        let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
-        if win.minimized {
-            ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
-        } else {
-            ui.out.thumbs.push((*hwnd, shot));
-        }
     }
 }
 

@@ -2,13 +2,13 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Seat};
-use smooth_core::date::{span, Date, DAY};
-use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
-use smooth_core::usage::{seats, Plan, Window};
-use smooth_core::{rect, Rect};
-use smooth_platform::media::{Button, Cmd, Player};
-use smooth_platform::wins::Win;
+use zuno_core::config::{Count, Island, Seat};
+use zuno_core::date::{span, Date, DAY};
+use zuno_core::i18n::{capital, plural, tr, weekday, weekday_short};
+use zuno_core::usage::{seats, Plan, Window};
+use zuno_core::{rect, Rect};
+use zuno_platform::media::{Button, Cmd, Player};
+use zuno_platform::wins::Win;
 
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
@@ -28,12 +28,19 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Memory | Island::Cpu => (340.0, PAD * 2.0 + 30.0 + 92.0 + 34.0 + TOP as f32 * 38.0),
-            Island::Network => (340.0, PAD * 2.0 + 30.0 + 150.0 + 66.0),
+            Island::Network => (340.0, PAD * 2.0 + 30.0 + 204.0 + 38.0),
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - 10.0 }).min(max).min(620.0)),
             Island::Github => (400.0, 294.0),
             Island::Currency => (360.0, 250.0),
-            Island::Notes => (420.0, 320.0),
+            Island::Notes => {
+                if st.note.is_some() {
+                    let s = note_panel(st);
+                    (s.0, s.1.min(max))
+                } else {
+                    (420.0, 320.0)
+                }
+            }
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Apps => {
@@ -91,27 +98,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.p.chart(r, &h, 2.0, load_color(&c, st.stats.cpu), true);
             top(ui, a, false);
         }
-        Island::Network => {
-            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
-            let r = a.cut_top(138.0);
-            a.cut_top(12.0);
-            ui.card(r);
-            let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
-            for (k, col) in [(0, c.accent), (1, c.good)] {
-                let mut h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 } / peak).collect();
-                while h.len() < 60 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(r.inset(12.0, 16.0), &h, 2.0, col, k == 0);
-            }
-            ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - 10.0, 14.0), 10.5, 400, c.faint);
-            for (r, (l, v, col)) in a.columns(2, 10.0).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
-                ui.card(r);
-                ui.p.circle(r.x + 17.0, r.y + 21.0, 4.0, col);
-                ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), 12.0, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), 15.0, 600, c.text);
-            }
-        }
+        Island::Network => network(ui, a),
         Island::Disk => {
             title(ui, &mut a, tr("Disks"), "");
             a.cut_top(4.0);
@@ -182,7 +169,7 @@ fn big(ui: &mut Ui, a: &mut Rect, v: f32, what: &str) {
 fn share(v: f32) -> String {
     let p = v * 100.0;
     let s = if p < 9.95 { format!("{p:.1}%") } else { format!("{p:.0}%") };
-    if smooth_core::i18n::polish() {
+    if zuno_core::i18n::polish() {
         s.replace('.', ",")
     } else {
         s
@@ -206,7 +193,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     let Some(w) = &st.weather else { return };
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
     let mut h = a.cut_top(64.0);
-    ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(60.0), Ui::style(42.0, 400, c.text, smooth_compose::Align::Left));
+    ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(60.0), Ui::style(42.0, 400, c.text, zuno_compose::Align::Left));
     h.cut_left(8.0);
     ui.text(&degrees(st, w.temp), h.cut_left(84.0), 38.0, 600, c.text);
     ui.right(town, rect(h.x, h.y + 10.0, h.w, 22.0), 15.0, 600, c.text);
@@ -223,7 +210,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     ui.card(hours);
     for (r, (h, t, s, rain)) in hours.inset(8.0, 8.0).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
         ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), 10.8, 400, c.faint);
-        ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, smooth_compose::Align::Center));
+        ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, zuno_compose::Align::Center));
         ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), 13.0, 600, c.text);
         ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 61.0, r.w, 14.0), 10.5, 400, c.accent);
     }
@@ -233,7 +220,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         let mut r = a.cut_top(27.0);
         let name = if n == 0 { tr("Today").to_string() } else { capital(weekday(d.weekday())) };
         ui.text(&name, r.cut_left(108.0), 13.0, 400, c.text);
-        ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
+        ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(15.0, 400, c.text, zuno_compose::Align::Center));
         ui.right(&degrees(st, *l), r.cut_left(38.0), 12.5, 400, c.dim);
         ui.right(&degrees(st, *h), r.cut_right(36.0), 12.5, 600, c.text);
         let b = rect(r.x + 10.0, r.cy() - 2.5, r.w - 14.0, 5.0);
@@ -242,8 +229,8 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         ui.p.fill_gradient(rect(b.x + b.w * (l - lo) / k, b.y, (b.w * (h - l) / k).max(5.0), 5.0), 2.5, &[(0.0, c.accent), (1.0, c.warn)], true);
     }
 }
-fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
-    use smooth_core::feeds::Sky::*;
+pub fn sky_name(s: zuno_core::feeds::Sky) -> &'static str {
+    use zuno_core::feeds::Sky::*;
     match s {
         Clear => tr("Clear"),
         Partly => tr("Partly cloudy"),
@@ -312,9 +299,10 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     // The program of that service lends its icon, if it is here.
     let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
     let icon = h.cut_left(22.0);
-    match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
-        None => letter(ui.p, &c, &p.maker, icon),
+    match (crate::icons::maker(&p.maker), app) {
+        (Some(b), _) => ui.p.image(&b, icon, 0.0, 1.0),
+        (None, Some(a)) => ui.picture(&IconRef::App(a.id.clone()), icon),
+        (None, None) => letter(ui.p, &c, &p.maker, icon),
     }
     h.cut_left(9.0);
     if now - p.seen > 1800 {
@@ -388,25 +376,50 @@ fn github(ui: &mut Ui, mut a: Rect) {
     }
     ui.icon_button(yr.cut_right(26.0).center(24.0, 24.0), g::LEFT, tr("Previous year"), Act::GithubYear(y - 1));
     ui.text(&y.to_string(), yr, 12.5, 600, c.dim);
-    let sum = |n: i64| st.github.iter().filter(|d| d.0 > today.add(-n) && d.0 <= today).map(|d| d.2 as u64).sum::<u64>();
-    let row = a.cut_top(56.0).columns(3, 8.0);
-    for (r, (l, v)) in row.into_iter().zip([(tr("Today"), sum(1)), (tr("Week"), sum(7)), (tr("Streak"), streak(st, today))]) {
+    // Another year than this one ends with its last day.
+    let past = y < today.y;
+    let end = if past { Date::new(y, 12, 31) } else { today };
+    let sum = |n: i64| st.github.iter().filter(|d| d.0 > end.add(-n) && d.0 <= end).map(|d| d.2 as u64).sum::<u64>();
+    let days = |n: u64| plural(n, "day", "days", ["dzień", "dni", "dni"]);
+    let figures = if st.streak_open {
+        let now = if past { None } else { Some((tr("Current streak"), days(streak(st, today)))) };
+        let best = st.github.iter().map(|d| d.2).max().unwrap_or(0);
+        let mut v: Vec<_> = now.into_iter().collect();
+        v.extend([(tr("Longest streak"), days(longest(&st.github))), (tr("Best day"), best.to_string())]);
+        v
+    } else if past {
+        vec![(tr("In the year"), sum(366).to_string()), (tr("Streak"), longest(&st.github).to_string())]
+    } else {
+        vec![(tr("Today"), sum(1).to_string()), (tr("Week"), sum(7).to_string()), (tr("Streak"), streak(st, today).to_string())]
+    };
+    let row = a.cut_top(56.0).columns(figures.len(), 8.0);
+    for (r, (l, v)) in row.into_iter().zip(figures) {
         ui.card(r);
-        ui.text(&v.to_string(), rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
+        ui.text(&v, rect(r.x + 13.0, r.y + 7.0, r.w - 20.0, 24.0), 18.0, 600, c.text);
         ui.text(l, rect(r.x + 13.0, r.y + 31.0, r.w - 20.0, 16.0), 11.5, 400, c.dim);
+        ui.spot(r, l, 16.0, Act::Streak);
     }
     a.cut_top(12.0);
     let weeks = 24;
-    let first = today.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
+    let first = end.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
     let cell = (a.w + 3.0) / weeks as f32;
+    let mut boxes = vec![];
     for d in &st.github {
         let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= today {
-            ui.p.fill(rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
+        if n >= 0 && d.0 <= end {
+            let at = rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell, cell);
+            ui.p.fill(rect(at.x, at.y, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
+            boxes.push((at, d.0, d.2));
         }
     }
     let area = rect(a.x, a.y, a.w, 7.0 * cell);
     ui.spot(area, tr("Open profile"), 6.0, Act::Url(format!("https://github.com/{user}"))).glow = None;
+    // Over the area, so that pointing at a cell says its count.
+    for (at, day, count) in boxes {
+        let text = format!("{count} · {}", day.key());
+        let s = ui.spot(at, &text, 3.0, Act::Url(format!("https://github.com/{user}")));
+        (s.tip, s.glow) = (Some(text.clone()), None);
+    }
 }
 fn streak(st: &State, today: Date) -> u64 {
     let n = |d: Date| st.github.iter().find(|x| x.0 == d).map_or(0, |x| x.2);
@@ -414,32 +427,212 @@ fn streak(st: &State, today: Date) -> u64 {
     let start = if n(today) > 0 { 0 } else { 1 };
     (start..400i64).take_while(|i| n(today.add(-i)) > 0).count() as u64
 }
+/// The most days in a row with something done. The calendar is in order and has every day.
+fn longest(days: &[(Date, u8, u32)]) -> u64 {
+    days.split(|d| d.2 == 0).map(|run| run.len() as u64).max().unwrap_or(0)
+}
+
+/// Down and up, each with its own line; or who is listening on which port.
+fn network(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    if st.ports.is_some() {
+        return ports(ui, a);
+    }
+    title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
+    let bits = st.cfg.bar.net_bits;
+    for (k, l, v, col) in [(0, tr("Download"), st.stats.down, c.accent), (1, tr("Upload"), st.stats.up, c.good)] {
+        let r = a.cut_top(94.0);
+        a.cut_top(8.0);
+        ui.card(r);
+        let h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 }).collect();
+        // Each line has its own scale, or a small upload would be flat beside a big download.
+        let peak = h.iter().copied().fold(64.0 * 1024.0, f32::max);
+        let mut h: Vec<f32> = h.iter().map(|v| v / peak).collect();
+        while h.len() < 60 {
+            h.insert(0, 0.0);
+        }
+        ui.p.circle(r.x + 17.0, r.y + 18.0, 4.0, col);
+        ui.text(l, rect(r.x + 28.0, r.y + 9.0, 100.0, 18.0), 12.0, 400, c.dim);
+        ui.right(&rate(v, bits), rect(r.x + 100.0, r.y + 7.0, r.w - 114.0, 22.0), 17.0, 600, col);
+        ui.p.chart(rect(r.x + 12.0, r.y + 36.0, r.w - 24.0, 46.0), &h, 2.0, col, true);
+    }
+    a.cut_top(2.0);
+    let mut row = a.cut_top(34.0).columns(2, 8.0).into_iter();
+    if let (Some(x), Some(y)) = (row.next(), row.next()) {
+        let label = if bits { "Mbit/s" } else { "MB/s" };
+        ui.button(x, None, label, Kind::Normal, Act::Set(std::rc::Rc::new(|c| c.bar.net_bits ^= true)));
+        ui.button(y, None, tr("Ports"), Kind::Normal, Act::Ports);
+    }
+}
+
+fn ports(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let Some((all, armed)) = &st.ports else { return };
+    title(ui, &mut a, tr("Ports"), "");
+    ui.button(a.cut_bottom(32.0), None, tr("Back"), Kind::Normal, Act::Ports);
+    // Windows' own services are not what anyone came to end.
+    let system = ["svchost.exe", "lsass.exe", "wininit.exe", "services.exe", "spoolsv.exe"];
+    let mine = all.iter().filter(|p| !system.contains(&p.name.as_str()));
+    // shortcut: the first six; the list needs scrolling when that is too few.
+    for p in mine.take(6) {
+        let mut r = a.cut_top(36.0).inset(0.0, 2.0);
+        ui.card(r);
+        r = r.inset(10.0, 0.0);
+        ui.text(&p.port.to_string(), r.cut_left(52.0), 13.0, 600, c.accent);
+        let sure = *armed == Some(p.pid);
+        let end = r.cut_right(if sure { 70.0 } else { 50.0 });
+        ui.button(end.inset(0.0, 3.0), None, if sure { tr("Sure?") } else { tr("End") }, if sure { Kind::Primary } else { Kind::Quiet }, Act::EndPort(p.pid));
+        ui.text(&p.name, r, 12.5, 400, c.text);
+    }
+}
+
+pub const NOTE_SIZE: f32 = 13.0;
+pub const NOTE_LINE: f32 = 19.0;
+/// The notepad window, and the width of its list of notes.
+pub const NOTEPAD: (f32, f32) = (860.0, 580.0);
+const SIDE: f32 = 220.0;
+/// How big the panel is while a note is open.
+fn note_panel(st: &State) -> (f32, f32) {
+    if st.note_full {
+        (NOTEPAD.0 - SIDE, NOTEPAD.1)
+    } else if st.note_big {
+        (720.0, 560.0)
+    } else {
+        (420.0, 380.0)
+    }
+}
+pub fn note_width(st: &State) -> f32 {
+    note_panel(st).0 - PAD * 2.0 - 24.0
+}
+pub fn note_rows(st: &State) -> usize {
+    ((note_panel(st).1 - PAD * 2.0 - 40.0 - 20.0) / NOTE_LINE) as usize
+}
+
+fn editor(ui: &mut Ui, mut a: Rect, path: &std::path::Path) {
+    let (st, c) = (ui.st, ui.c);
+    let mut head = a.cut_top(32.0);
+    a.cut_top(8.0);
+    // In the notepad window the list is beside it, and it has all the room there is.
+    if !st.note_full {
+        ui.button(head.cut_left(84.0), Some(g::LEFT), tr("Back"), Kind::Primary, Act::NoteBack);
+    }
+    note_tools(ui, &mut head, path);
+    if !st.note_full {
+        ui.icon_button(head.cut_right(32.0).center(30.0, 30.0), g::WINDOW, "Notepad", Act::NoteFull).tip = Some("Notepad".into());
+        let (gl, l) = if st.note_big { (g::DOWN, tr("Smaller")) } else { (g::UP, tr("Larger")) };
+        ui.icon_button(head.cut_right(32.0).center(30.0, 30.0), gl, l, Act::NoteBig).tip = Some(l.into());
+    }
+    let name = head.inset(8.0, 0.0);
+    if st.field == Some(Field::NoteName) {
+        ui.edit(name, Field::NoteName, "", 13.5);
+        ui.spot(name, tr("Rename"), 6.0, Act::Field(Field::NoteName)).glow = None;
+    } else {
+        ui.text(&zuno_platform::util::file_stem(&path.to_string_lossy()), name, 13.5, 600, c.text);
+    }
+    ui.card(a);
+    let inner = a.inset(12.0, 10.0);
+    let Some(t) = st.drafts.get(&Field::Note) else { return };
+    let lines = zuno_core::edit::wrap(&t.text, note_width(st), |s| ui.p.measure(s, NOTE_SIZE, 400));
+    let (from, to) = t.selection();
+    let part = |a: usize, b: usize| t.text.chars().skip(a).take(b - a).collect::<String>();
+    let typing = st.field == Some(Field::Note);
+    let at = lines.iter().rposition(|l| l.0 <= t.caret).unwrap_or(0);
+    for (i, &(first, last)) in lines.iter().enumerate().skip(st.note_top).take(note_rows(st)) {
+        let r = rect(inner.x, inner.y + (i - st.note_top) as f32 * NOTE_LINE, inner.w, NOTE_LINE);
+        let (l, h) = (from.max(first), to.min(last));
+        if typing && l < h {
+            let x = ui.p.measure(&part(first, l), NOTE_SIZE, 400);
+            ui.p.fill(rect(r.x + x, r.y, ui.p.measure(&part(l, h), NOTE_SIZE, 400), r.h), 3.0, c.accent.alpha(0.35));
+        }
+        ui.text(&part(first, last), rect(r.x, r.y, r.w + 40.0, r.h), NOTE_SIZE, 400, c.text);
+        if typing && i == at {
+            let x = ui.p.measure(&part(first, t.caret.clamp(first, last)), NOTE_SIZE, 400);
+            ui.out.caret = Some(rect(r.x + x, r.y + 2.0, 1.6, r.h - 4.0));
+        }
+    }
+    // Clicks and drags anywhere in it place the caret.
+    ui.spot(a, tr("Notes"), 8.0, Act::Field(Field::Note)).glow = None;
+    ui.out.edits.push((Field::Note, inner, NOTE_SIZE));
+}
+
+/// The dustbin and the pencil of a note, at the right end of `r`.
+fn note_tools(ui: &mut Ui, r: &mut Rect, path: &std::path::Path) {
+    let (st, c) = (ui.st, ui.c);
+    let id = path.to_string_lossy().into_owned();
+    let sure = st.note_drop.as_deref() == Some(path);
+    let bin = r.cut_right(32.0).center(28.0, 28.0);
+    if sure {
+        ui.p.fill(bin, 9.0, c.bad.alpha(0.35));
+    }
+    let label = if sure { tr("Sure?") } else { tr("Delete") };
+    ui.icon_button(bin, g::DELETE, label, Act::NoteDelete(id.clone())).tip = Some(label.into());
+    ui.icon_button(r.cut_right(32.0).center(28.0, 28.0), g::EDIT, tr("Rename"), Act::NoteRename(id)).tip = Some(tr("Rename").into());
+}
+
+/// Every note on the left, the open one on the right.
+pub fn notepad(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut top = a.cut_top(34.0);
+    a.cut_top(10.0);
+    ui.icon_button(top.cut_right(32.0).center(30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
+    ui.p.icon(g::EDIT, top.cut_left(24.0), 16.0, c.accent);
+    top.cut_left(8.0);
+    ui.text("Notepad", top, 16.0, 600, c.text);
+    ui.spot(top, tr("Move"), 0.0, Act::MoveSheet).glow = None;
+    let mut side = a.cut_left(SIDE - PAD * 2.0);
+    a.cut_left(PAD);
+    ui.button(side.cut_top(32.0), None, tr("+ New"), Kind::Primary, Act::NoteCreate);
+    side.cut_top(8.0);
+    // shortcut: the newest eleven; older ones are in the folder until the list scrolls.
+    for n in zuno_core::notes::load(&zuno_platform::util::notes_dir()).into_iter().take(11) {
+        let row = side.cut_top(36.0).inset(0.0, 2.0);
+        let on = st.note.as_ref() == Some(&n.path);
+        ui.p.fill(row, 10.0, if on { c.accent.alpha(0.22) } else { c.card });
+        ui.text(&n.title, row.inset(10.0, 0.0), 12.5, if on { 600 } else { 400 }, c.text);
+        ui.spot(row, &n.title, 10.0, Act::NoteEdit(n.path.to_string_lossy().into_owned()));
+    }
+    match &st.note {
+        Some(path) => editor(ui, a, path),
+        None => ui.empty(a, g::EDIT, tr("Notes"), tr("Type a name above and click + New")),
+    }
+}
 
 fn notes(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let dir = smooth_platform::util::data_dir().join("notes");
-    title(ui, &mut a, "Notes", "%LOCALAPPDATA%\\Zuno\\notes");
+    if let Some(path) = &st.note {
+        return editor(ui, a, path);
+    }
+    let dir = zuno_platform::util::notes_dir();
+    title(ui, &mut a, "Notes", "Documents\\zunonotes");
     let mut top = a.cut_top(32.0);
     ui.button(top.cut_right(86.0), None, tr("+ New"), Kind::Primary, Act::NoteCreate);
     top.cut_right(6.0);
     ui.edit(top, Field::Notes, tr("Search or name a new note…"), 12.5);
     a.cut_top(8.0);
     let q = st.draft(Field::Notes).to_string();
-    let list: Vec<_> = smooth_core::notes::load(&dir).into_iter().filter(|n| n.matches(&q)).collect();
+    let list: Vec<_> = zuno_core::notes::load(&dir).into_iter().filter(|n| n.matches(&q)).collect();
     if list.is_empty() {
         ui.empty(rect(a.x, a.y, a.w, a.h - 46.0), g::EDIT, tr("No matching notes"), tr("Type a name above and click + New"));
     } else {
         for n in list.iter().take(5) {
             let row = a.cut_top(40.0);
             ui.card(row);
-            ui.spot(row, &n.title, 8.0, Act::Url(n.path.to_string_lossy().into_owned()));
-            ui.text(&n.title, rect(row.x + 12.0, row.y + 4.0, row.w - 24.0, 17.0), 13.0, 600, c.text);
-            ui.text(if n.preview.is_empty() { tr("Empty note") } else { &n.preview }, rect(row.x + 12.0, row.y + 21.0, row.w - 24.0, 15.0), 11.5, 400, c.dim);
+            ui.spot(row, &n.title, 8.0, Act::NoteEdit(n.path.to_string_lossy().into_owned()));
+            ui.text(&n.title, rect(row.x + 12.0, row.y + 4.0, row.w - 90.0, 17.0), 13.0, 600, c.text);
+            ui.text(if n.preview.is_empty() { tr("Empty note") } else { &n.preview }, rect(row.x + 12.0, row.y + 21.0, row.w - 90.0, 15.0), 11.5, 400, c.dim);
+            // Over the row, which opens the note.
+            let mut end = row.inset(6.0, 0.0);
+            note_tools(ui, &mut end, &n.path);
             a.cut_top(6.0);
         }
     }
     let dir_s = dir.to_string_lossy().into_owned();
-    ui.button(a.cut_bottom(34.0), None, tr("Open notes folder"), Kind::Normal, Act::Url(dir_s));
+    let mut foot = a.cut_bottom(34.0).columns(2, 8.0).into_iter();
+    if let (Some(x), Some(y)) = (foot.next(), foot.next()) {
+        ui.button(x, Some(g::FOLDER), tr("Open notes folder"), Kind::Normal, Act::Url(dir_s));
+        ui.button(y, Some(g::WINDOW), "Notepad", Kind::Normal, Act::NoteFull);
+    }
 }
 
 fn currency(ui: &mut Ui, mut a: Rect) {
@@ -478,9 +671,15 @@ fn currency(ui: &mut Ui, mut a: Rect) {
     }
     ui.button(a.cut_bottom(34.0), None, tr("Refresh"), Kind::Quiet, Act::CurrencyRefresh);
     a.cut_bottom(6.0);
-    ui.button(a.cut_bottom(34.0), None, tr("Swap"), Kind::Normal, Act::Set(std::rc::Rc::new(|cfg| {
-        std::mem::swap(&mut cfg.feeds.currency_from, &mut cfg.feeds.currency_to);
-    })));
+    ui.button(
+        a.cut_bottom(34.0),
+        None,
+        tr("Swap"),
+        Kind::Normal,
+        Act::Set(std::rc::Rc::new(|cfg| {
+            std::mem::swap(&mut cfg.feeds.currency_from, &mut cfg.feeds.currency_to);
+        })),
+    );
 }
 
 fn screen(ui: &mut Ui, mut a: Rect) {
@@ -498,7 +697,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
     let name = match st.screen_day {
         0 => tr("Today").to_string(),
         -1 => tr("Yesterday").to_string(),
-        _ => smooth_core::i18n::long_date(day),
+        _ => zuno_core::i18n::long_date(day),
     };
     ui.text(tr("Screen time"), h, 15.0, 600, c.text);
     let mut t = a.cut_top(60.0);
@@ -547,7 +746,7 @@ fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
         return None;
     }
     let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
-    let mut matches = st.players.iter().filter(|p| smooth_core::tasks::media_owner(&p.app, windows.clone()) == Some(id));
+    let mut matches = st.players.iter().filter(|p| zuno_core::tasks::media_owner(&p.app, windows.clone()) == Some(id));
     let p = matches.next()?;
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
@@ -626,7 +825,7 @@ pub fn body(ui: &mut Ui, w: &What) {
                 Some(b) => ui.p.image(&b, r, 12.0, 1.0),
                 None => ui.p.fill(r, 12.0, ui.c.card),
             }
-            let name = smooth_platform::util::file_stem(p);
+            let name = zuno_platform::util::file_stem(p);
             ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
         }
     }
@@ -637,7 +836,7 @@ mod tests {
     use super::*;
 
     fn example() -> State {
-        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let mut st = State::new(Default::default(), zuno_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
@@ -646,6 +845,12 @@ mod tests {
         st
     }
 
+    #[test]
+    fn the_longest_streak_is_the_longest_run() {
+        let day = |n: u8| (Date::new(2026, 1, n), 0u8, u32::from(n != 3));
+        assert_eq!(longest(&(1..=7).map(day).collect::<Vec<_>>()), 4);
+        assert_eq!(longest(&[]), 0);
+    }
     #[test]
     fn shared_executable_does_not_target_another_profile() {
         let mut st = example();

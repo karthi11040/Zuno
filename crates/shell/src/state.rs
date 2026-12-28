@@ -1,32 +1,38 @@
 //! Everything the interface can show, and everything it can ask for.
-use smooth_compose::Bitmap;
-use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
-use smooth_core::date::Date;
-use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Town, Weather};
-use smooth_core::ics::Event;
-use smooth_core::release::{Release, Version};
-use smooth_core::stash::{Sort, Stash};
-use smooth_core::store::{OwnEvent, ScreenTime, Todo};
-use smooth_core::tasks::Task;
-use smooth_core::usage::Plan;
-use smooth_platform as os;
-use smooth_platform::image::Pixels;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use zuno_compose::Bitmap;
+use zuno_core::color::{Color, Palette};
+use zuno_core::config::{AppsOn, Config, Island};
+use zuno_core::date::Date;
+use zuno_core::edit::TextBox;
+use zuno_core::feeds::{Town, Weather};
+use zuno_core::ics::Event;
+use zuno_core::release::{Release, Version};
+use zuno_core::stash::{Sort, Stash};
+use zuno_core::store::{OwnEvent, ScreenTime, Todo};
+use zuno_core::tasks::Task;
+use zuno_core::usage::Plan;
+use zuno_platform as os;
+use zuno_platform::image::Pixels;
 
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     Island(Island),
+    MenuBar,
     Home,
     Start,
     Code,
+    /// Zuno's own notepad, a window of its own: the notes and room to write.
+    Notepad,
+    /// A small box to type a new to-do into.
+    TodoAdd,
+    /// A small box at a group: its name and picture.
+    Rename(u32),
     /// What was copied, to choose from.
     Clips,
     /// The screenshot that was just taken.
@@ -45,6 +51,8 @@ pub enum What {
     Tip(String),
     Settings(Page),
     Welcome(u8),
+    /// A group on the desktop.
+    Zone(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +65,16 @@ pub enum Quick {
     Power,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TopMenu {
+    File,
+    Edit,
+    View,
+    Go,
+    Window,
+    Help,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Menu {
     App(String),
@@ -64,7 +82,11 @@ pub enum Menu {
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
+    /// A group on the desktop, or something in it.
+    Zone(u32, Option<String>),
     Bar,
+    System,
+    Top(TopMenu),
     Power,
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
@@ -77,6 +99,7 @@ pub enum Page {
     Look,
     Bar,
     Notch,
+    Groups,
     Home,
     Search,
     Alerts,
@@ -87,7 +110,8 @@ pub enum Page {
     About,
 }
 impl Page {
-    pub const ALL: [Page; 12] = [Page::General, Page::Look, Page::Bar, Page::Notch, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 13] =
+        [Page::General, Page::Look, Page::Bar, Page::Notch, Page::Groups, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,6 +131,7 @@ pub enum Field {
     WifiPassword,
     Town,
     Github,
+    #[allow(dead_code)]
     Currency,
     Calendar,
     /// A file or address with limits.
@@ -117,6 +142,14 @@ pub enum Field {
     /// The search in what was copied.
     Clips,
     Notes,
+    /// The text of the note that is open.
+    Note,
+    /// Its file name, while it is being changed.
+    NoteName,
+    /// The name of a new group on the desktop.
+    Group,
+    /// Another name for a group.
+    Rename(u32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +197,7 @@ pub enum Act {
     EndTask(String),
     EndProcess(u32),
     Window(isize),
+    Minimize(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -183,8 +217,6 @@ pub enum Act {
     TodoDone(usize),
     TodoDelete(usize),
     NoteOpen(u32),
-    /// Show a thread of T3 Code.
-    Agent(String),
     NoteDismiss(u32),
     NotesClear,
     CopyCode,
@@ -200,6 +232,9 @@ pub enum Act {
     Bluetooth(bool),
     Connect(String, bool),
     Disconnect,
+    BtConnect(String, u64, bool),
+    BtDisconnect(String, u64, bool),
+    NetRefresh,
     Output(String),
     Mixer,
     Mute,
@@ -219,7 +254,9 @@ pub enum Act {
     Autostart(bool),
     ClaudeSetup,
     ClaudeDisconnect,
+    #[allow(dead_code)]
     EyeSkip,
+    #[allow(dead_code)]
     EyeSnooze,
     NoteCreate,
     CurrencyRefresh,
@@ -227,6 +264,55 @@ pub enum Act {
     LookForUpdate,
     Update,
     ColorPicker,
+    /// Show only the header of a group, or all of it again.
+    ZoneRoll(u32),
+    ZoneTab(u32, usize),
+    /// The corner to resize a group by.
+    ZoneSize,
+    ZoneTake(u32, String),
+    ZoneRemove(u32),
+    ZoneRename(u32),
+    /// Another group, to be named at once.
+    ZoneNew,
+    /// A widget of this kind on the desktop.
+    WidgetNew(zuno_core::zones::Kind),
+    /// Nothing but something to take a widget by.
+    ZoneHold,
+    /// Cycle or pick the visual theme/style for a desktop widget.
+    ZoneStyle(u32, Option<u8>),
+    /// Remove a photo from a photo widget reliably.
+    PhotoRemove(u32, String),
+    /// The next of a photo widget's pictures, or whether they change by themselves.
+    PhotoNext(u32),
+    PhotoRotate(u32),
+    /// The calendar widget's month before or after; 0 is back to this one.
+    CalMonth(i32),
+    /// Type another line for the to-do note.
+    TodoNew,
+    /// How solid a group's glass is.
+    ZoneGlass(u32, f32),
+    /// Write in this note, here in the panel.
+    NoteEdit(String),
+    /// Back to the list of notes.
+    NoteBack,
+    /// A larger or smaller place to write.
+    NoteBig,
+    /// Change the open note's name.
+    NoteRename(String),
+    /// Ask to put the open note away; a second time does it.
+    NoteDelete(String),
+    /// The open note, or the list, in the notepad window.
+    NoteFull,
+    /// Show the listening ports in the network panel, or the speeds again.
+    Ports,
+    /// Ask to end the program on a port; a second time does it.
+    EndPort(u32),
+    /// Take hold of the settings by their head.
+    MoveSheet,
+    /// Show the streaks of the GitHub island, or the usual figures.
+    Streak,
+    /// Open or close the list of languages.
+    Languages,
     Quit,
     RestartExplorer,
 }
@@ -275,8 +361,6 @@ pub struct Toast {
 pub enum To {
     /// Whoever sent it.
     Sender,
-    /// A thread of T3 Code.
-    Thread(String),
     Update,
 }
 
@@ -327,15 +411,20 @@ pub struct Shot {
 }
 
 /// What the pill is showing while closed; the first that applies.
+/// A word about a device, the power or a connection.
+pub struct Alert {
+    pub glyph: char,
+    pub text: String,
+    /// Charge of the battery, drawn as a ring instead of the glyph.
+    pub ring: Option<u8>,
+    pub until: Instant,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
-    /// Agents that wait or work, when there is nothing else to tell.
-    Agents,
     Volume,
     Brightness,
-    Wifi,
-    Bluetooth,
-    BatteryLow,
+    Device,
     Caps,
     EyeRest,
     Toast,
@@ -368,7 +457,7 @@ pub struct State {
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
-    pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    pub shortcuts: Vec<zuno_core::tasks::Shortcut>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
@@ -393,15 +482,14 @@ pub struct State {
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
     pub toast: Option<Toast>,
-    /// The threads of T3 Code, once they are known.
-    pub agents: Option<Vec<Agent>>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     pub brightness_until: Option<Instant>,
-    pub wifi_alert: Option<(String, Instant)>,
-    pub bt_alert: Option<(String, Instant)>,
-    pub battery_low_until: Option<Instant>,
+    /// Something was plugged in, pulled out or changed.
+    pub alert: Option<Alert>,
+    /// Listening ports, while the network panel shows them, and the one that is about to be ended.
+    pub ports: Option<(Vec<zuno_platform::ports::Port>, Option<u32>)>,
     pub caps_until: Option<Instant>,
     pub caps_on: bool,
     pub eye_until: Option<Instant>,
@@ -412,13 +500,18 @@ pub struct State {
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
     pub todos: Vec<Todo>,
+    pub zones: Vec<zuno_core::zones::Zone>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
     pub github: Vec<(Date, u8, u32)>,
     pub github_year: i32,
-    pub currency: Option<smooth_core::feeds::Rates>,
+    pub streak_open: bool,
+    pub lang_open: bool,
+    pub currency: Option<zuno_core::feeds::Rates>,
+    /// The title and artist the words belong to, and the words.
+    pub lyrics: ((String, String), zuno_core::lyrics::Lines),
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
@@ -428,6 +521,22 @@ pub struct State {
     // The interface itself.
     pub tab: Tab,
     pub day: Date,
+    /// How far the settings have been dragged from the middle.
+    pub sheet_off: (f32, f32),
+    /// How many months the calendar widget is away from this one.
+    pub cal_off: i32,
+    /// The photo widget under the pointer, which then says when its picture is from.
+    pub peek: Option<u32>,
+    /// The to-do that has just been done, while the tick is being drawn.
+    pub ticked: Option<(usize, Instant)>,
+    /// The note that is being written in, whether with room, and the first line in sight.
+    pub note: Option<std::path::PathBuf>,
+    pub note_big: bool,
+    /// The notepad window is what is being written in.
+    pub note_full: bool,
+    /// The note whose dustbin was pressed once.
+    pub note_drop: Option<std::path::PathBuf>,
+    pub note_top: usize,
     pub month: bool,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
@@ -449,7 +558,7 @@ pub struct State {
 
 impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
-        let accent = smooth_core::color::rgb(0x7aa2f7);
+        let accent = zuno_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
@@ -464,7 +573,6 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
-            agents: None,
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
@@ -494,9 +602,8 @@ impl State {
             shot: None,
             volume_until: None,
             brightness_until: None,
-            wifi_alert: None,
-            bt_alert: None,
-            battery_low_until: None,
+            alert: None,
+            ports: None,
             caps_until: None,
             caps_on: false,
             eye_until: None,
@@ -506,13 +613,17 @@ impl State {
             events: vec![],
             own: vec![],
             todos: vec![],
+            zones: vec![],
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
             github: vec![],
             github_year: Date::of(now).y,
+            streak_open: false,
+            lang_open: false,
             currency: None,
+            lyrics: Default::default(),
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
@@ -520,6 +631,15 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
+            sheet_off: (0.0, 0.0),
+            cal_off: 0,
+            peek: None,
+            ticked: None,
+            note: None,
+            note_big: false,
+            note_full: false,
+            note_drop: None,
+            note_top: 0,
             month: false,
             drafts: Default::default(),
             field: None,
@@ -540,7 +660,7 @@ impl State {
         Date::of(self.now)
     }
     pub fn h24(&self) -> bool {
-        use smooth_core::config::Clock;
+        use zuno_core::config::Clock;
         match self.cfg.general.clock {
             Clock::Auto => self.look.h24,
             Clock::H24 => true,
@@ -548,7 +668,7 @@ impl State {
         }
     }
     pub fn clock(&self, minutes: i64) -> String {
-        smooth_core::date::clock(minutes, self.h24())
+        zuno_core::date::clock(minutes, self.h24())
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
@@ -586,6 +706,14 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
+    /// The foreground app's id (if a tracked window is active) and its name for the top menu bar.
+    pub fn front_app(&self) -> (Option<String>, String) {
+        if let Some(id) = (self.active != 0).then(|| self.owner.get(&self.active)).flatten() {
+            let name = if id.eq_ignore_ascii_case(zuno_core::tasks::EXPLORER) || id.to_ascii_lowercase().ends_with("\\explorer.exe") { "Explorer".into() } else { self.app_name(id) };
+            return (Some(id.clone()), name);
+        }
+        (None, "Explorer".into())
+    }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
     }
@@ -599,7 +727,7 @@ impl State {
         if !self.own_only(monitor) {
             return self.tasks.clone();
         }
-        smooth_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
+        zuno_core::tasks::only(&self.tasks, monitor == self.main, |h| self.wins.iter().any(|w| w.hwnd == h && w.monitor == monitor))
     }
     /// The windows an app button of that screen stands for, front to back. If they are all elsewhere, those.
     pub fn windows_on(&self, id: &str, monitor: isize) -> Vec<&os::wins::Win> {
@@ -619,18 +747,14 @@ impl State {
             Pill::Volume
         } else if self.brightness_until.is_some_and(|t| t > now) {
             Pill::Brightness
-        } else if self.wifi_alert.as_ref().is_some_and(|(_, t)| *t > now) {
-            Pill::Wifi
-        } else if self.bt_alert.as_ref().is_some_and(|(_, t)| *t > now) {
-            Pill::Bluetooth
-        } else if self.battery_low_until.is_some_and(|t| t > now) {
-            Pill::BatteryLow
+        } else if self.alert.as_ref().is_some_and(|a| a.until > now) {
+            Pill::Device
         } else if self.caps_until.is_some_and(|t| t > now) {
             Pill::Caps
         } else if self.eye_until.is_some_and(|t| t > now) {
             Pill::EyeRest
-        } else if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
+        } else if shot.is_some() && toast.is_none() && !self.code.as_ref().is_some_and(|c| c.until > now) && self.timer.is_none() && !self.track.as_ref().is_some_and(|t| t.playing) {
+            // Anything else that is showing stays, and the screenshot waits at its side.
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
@@ -642,31 +766,15 @@ impl State {
             Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
-        } else if !self.busy_agents().is_empty() {
-            Pill::Agents
         } else if self.track.is_some() {
             Pill::Media
         } else {
             Pill::Idle
         }
     }
-    /// T3 Code, if it is installed.
-    pub fn t3(&self) -> Option<&os::apps::App> {
-        self.apps.iter().find(|a| a.name.starts_with("T3 Code"))
-    }
-    /// The agents that wait for the user, or else those at work, if that is of interest.
-    pub fn busy_agents(&self) -> Vec<&Agent> {
-        let all = || self.agents.iter().flatten();
-        let waiting: Vec<_> = all().filter(|a| a.phase.waits()).collect();
-        if waiting.is_empty() && self.cfg.alerts.agents == Agents::All {
-            all().filter(|a| a.phase == Phase::Working).collect()
-        } else {
-            waiting
-        }
-    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        t.windows.iter().any(|w| self.attention.contains(w))
     }
     /// An event starting within the hour.
     fn next_event(&self) -> Option<usize> {

@@ -5,14 +5,14 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
-use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
-use smooth_core::removal::Remove;
-use smooth_core::stash::StashKind;
-use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
+use zuno_core::edit::TextBox;
+use zuno_core::i18n::tr;
+use zuno_core::removal::Remove;
+use zuno_core::stash::StashKind;
+use zuno_core::store::{OwnEvent, Todo};
+use zuno_core::{quickadd, Rect};
+use zuno_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 
 /// Where an action was started.
 #[derive(Clone, Copy)]
@@ -31,13 +31,106 @@ impl App {
             self.close_menu();
         }
         match a {
-            Act::None | Act::Slide(_) => {}
+            Act::None | Act::Slide(_) | Act::ZoneSize => {}
+            Act::ZoneRoll(id) => self.zone(id, |z| z.rolled_up ^= true),
+            Act::ZoneTab(id, i) => self.zone(id, |z| z.active_tab = i),
+            Act::ZoneTake(id, path) => self.zone(id, |z| {
+                if z.kind == zuno_core::zones::Kind::Photo {
+                    z.remove_picture(&path);
+                } else {
+                    z.take(&path);
+                }
+            }),
+            Act::ZoneRemove(id) => self.remove_zone(id),
+            Act::MoveSheet => {}
+            Act::Ports => {
+                self.st.ports = match self.st.ports {
+                    Some(_) => None,
+                    None => Some((zuno_platform::ports::listening(), None)),
+                };
+                self.dirty |= topic::VIEW;
+            }
+            Act::EndPort(pid) => {
+                let armed = self.st.ports.as_ref().is_some_and(|p| p.1 == Some(pid));
+                if armed {
+                    if !wins::end_task(pid) {
+                        self.say(tr("Windows did not allow it"), "");
+                    }
+                    self.st.ports = Some((zuno_platform::ports::listening(), None));
+                } else if let Some(p) = &mut self.st.ports {
+                    p.1 = Some(pid);
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::ZoneGlass(id, v) => self.zone(id, |z| z.opacity = v.clamp(0.05, 1.0)),
+            Act::ZoneHold => {}
+            Act::ZoneStyle(id, s) => self.zone(id, |z| z.style = s.unwrap_or_else(|| z.style.wrapping_add(1))),
+            Act::PhotoRemove(id, path) => {
+                let mut removed = false;
+                self.zone(id, |z| removed = z.remove_picture(&path));
+                if removed {
+                    let mut icons = self.st.icons.borrow_mut();
+                    icons.remove(&format!("{}{path}", crate::icons::BIG));
+                    icons.remove(&path);
+                }
+            }
+            Act::CalMonth(by) => {
+                self.st.cal_off = if by == 0 { 0 } else { self.st.cal_off + by };
+                self.dirty |= topic::ZONES;
+            }
+            Act::PhotoNext(id) => self.zone(id, |z| z.active_tab = z.active_tab.wrapping_add(1)),
+            // What is up stays up.
+            Act::PhotoRotate(id) => {
+                let now = self.st.now;
+                self.zone(id, |z| {
+                    let n = z.items.len() + z.icon.is_some() as usize;
+                    let up = z.picture(n, now);
+                    z.rotate = !z.rotate;
+                    z.active_tab = 0;
+                    z.active_tab = (up + n.max(1) - z.picture(n, now)) % n.max(1);
+                });
+            }
+            Act::TodoNew => {
+                self.open(What::TodoAdd, Some(at.monitor), Some(zuno_core::rect(at.x, at.y, 0.0, 0.0)));
+                self.set_field(Some(Field::Todo));
+            }
+            Act::WidgetNew(kind) => {
+                zuno_core::zones::add_widget(&mut self.st.zones, kind, kind_name(kind));
+                self.zones_changed();
+                self.build_desks();
+            }
+            Act::ZoneNew => {
+                self.add_zone(tr("New group"));
+                if let Some(id) = self.st.zones.last().map(|z| z.id) {
+                    self.act(Act::ZoneRename(id), at);
+                }
+            }
+            Act::ZoneRename(id) => {
+                self.open(What::Rename(id), Some(at.monitor), Some(zuno_core::rect(at.x, at.y, 0.0, 0.0)));
+                if let Some(z) = self.st.zones.iter().find(|z| z.id == id && z.kind == zuno_core::zones::Kind::Group) {
+                    let mut name = zuno_core::edit::TextBox::new(&z.name);
+                    // Selected, so that typing replaces it.
+                    name.anchor = 0;
+                    self.st.drafts.insert(Field::Rename(id), name);
+                    self.set_field(Some(Field::Rename(id)));
+                }
+            }
+            Act::Languages => {
+                self.st.lang_open ^= true;
+                self.dirty |= topic::VIEW;
+            }
+            Act::Streak => {
+                self.st.streak_open ^= true;
+                self.dirty |= topic::GITHUB | topic::VIEW;
+            }
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
                 if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
-                self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
+                let (x, y) =
+                    if matches!(m, Menu::System | Menu::Top(_)) || (at.slot == Slot::MenuBar && matches!(m, Menu::App(_))) { (at.from.x, crate::layout::MENU_BAR + 4.0) } else { (at.x, at.y) };
+                self.open_menu(What::Menu(m), at.monitor, x, y)
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
@@ -49,7 +142,7 @@ impl App {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (crate::overlay::grows_from(&self.st, &w).is_none() && panel_owner(&w).is_some() || matches!(w, What::Widget(zuno_core::config::Island::Apps))).then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
@@ -92,12 +185,18 @@ impl App {
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
             Act::ChooseIcon(id) => {
-                self.close(false);
+                // A group's picture is chosen from the settings too, which stay.
+                if !id.starts_with("zone:") {
+                    self.close(false);
+                }
                 jobs::choose_icon(&self.link, id);
             }
-            Act::ResetIcon(id) => self.set(|c| {
-                c.bar.icons.remove(&id);
-            }),
+            Act::ResetIcon(id) => match id.strip_prefix("zone:").and_then(|n| n.parse().ok()) {
+                Some(n) => self.zone(n, |z| z.icon = None),
+                None => self.set(|c| {
+                    c.bar.icons.remove(&id);
+                }),
+            },
             Act::CloseApp(id) => {
                 for h in self.windows_of(&id, at.monitor) {
                     wins::close(h);
@@ -121,9 +220,22 @@ impl App {
                 self.close(false);
                 wins::activate(h);
             }
+            Act::Minimize(h) => {
+                self.close(false);
+                wins::minimize(h);
+            }
             Act::CloseWindow(h) => {
                 wins::close(h);
-                self.after(Tick::Windows, 200);
+                self.switch_all.retain(|&x| x != h);
+                if self.st.switch.contains(&h) {
+                    self.st.switch.retain(|&x| x != h);
+                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                    self.dirty |= topic::VIEW | topic::APPS;
+                    if self.st.switch.is_empty() && self.panel() == Some(&What::Switcher) {
+                        self.close(true);
+                    }
+                }
+                self.after(Tick::Windows, 120);
             }
 
             Act::Media(c) => {
@@ -180,6 +292,12 @@ impl App {
             Act::TodoDone(i) => {
                 if let Some(t) = self.st.todos.get_mut(i) {
                     t.done ^= true;
+                    self.st.ticked = t.done.then(|| (i, std::time::Instant::now()));
+                }
+                if self.st.ticked.is_some() && !self.motion.reduced {
+                    self.after(Tick::Check, 16);
+                } else {
+                    self.st.ticked = None;
                 }
                 self.todos_changed();
             }
@@ -188,15 +306,6 @@ impl App {
                     self.st.todos.remove(i);
                 }
                 self.todos_changed();
-            }
-            Act::Agent(id) => {
-                if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
-                    self.st.toast = None;
-                    self.dirty |= topic::NOTES;
-                }
-                if let Some(link) = smooth_platform::agents::root().and_then(|r| smooth_platform::agents::link(&r, &id)) {
-                    self.act(Act::Url(link), at);
-                }
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
@@ -281,6 +390,15 @@ impl App {
             Act::Disconnect => {
                 let _ = self.to.net.send(net::Cmd::Disconnect);
             }
+            Act::BtConnect(id, addr, is_le) => {
+                let _ = self.to.net.send(net::Cmd::BtConnect(id, addr, is_le));
+            }
+            Act::BtDisconnect(id, addr, is_le) => {
+                let _ = self.to.net.send(net::Cmd::BtDisconnect(id, addr, is_le));
+            }
+            Act::NetRefresh => {
+                let _ = self.to.net.send(net::Cmd::Scan);
+            }
             Act::Output(id) => {
                 self.st.sound.device.clone_from(&id);
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
@@ -325,9 +443,13 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::Wallpaper(p) => util::thread("set wallpaper", move || {
-                wallpaper::set(&p);
-            }),
+            Act::Wallpaper(p) => {
+                let link = self.link.clone();
+                util::thread("set wallpaper", move || {
+                    wallpaper::set(&p);
+                    link.send(crate::jobs::Msg::WallpaperChanged);
+                });
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
@@ -340,12 +462,12 @@ impl App {
                     self.st.github.clear();
                     self.dirty |= topic::GITHUB;
                     let arg = (y < current).then_some(y);
-                    crate::jobs::github_year(&self.link, &self.st.cfg.feeds.github, arg);
+                    crate::jobs::github(&self.link, &self.st.cfg.feeds.github, arg);
                 }
             }
             Act::Url(u) => {
                 self.expect();
-                self.close(false);
+                self.close_for_launch();
                 let shot = u.starts_with("ms-screenclip:");
                 util::thread("open", move || {
                     if shot {
@@ -357,7 +479,7 @@ impl App {
             }
             Act::Reveal(p) => {
                 self.expect();
-                self.close(false);
+                self.close_for_launch();
                 util::thread("open", move || util::reveal(&p));
             }
             Act::Copy(t) => {
@@ -398,12 +520,58 @@ impl App {
                 self.dirty |= topic::PILL;
             }
             Act::NoteCreate => {
-                let dir = smooth_platform::util::data_dir().join("notes");
+                let dir = zuno_platform::util::notes_dir();
                 let title = self.st.draft(Field::Notes).trim().to_string();
-                if let Ok(n) = smooth_core::notes::create(&dir, &title) {
-                    let _ = smooth_platform::util::open(&n.path.to_string_lossy());
-                    self.set_field(None);
-                    self.dirty |= topic::VIEW;
+                if let Ok(n) = zuno_core::notes::create(&dir, &title) {
+                    self.st.drafts.remove(&Field::Notes);
+                    self.edit_note(n.path);
+                }
+            }
+            Act::NoteEdit(path) => self.edit_note(path.into()),
+            Act::NoteBack => {
+                self.set_field(None);
+                self.st.note = None;
+                self.dirty |= topic::VIEW;
+            }
+            Act::NoteBig => {
+                self.st.note_big = !self.st.note_big;
+                self.note_follow();
+                self.dirty |= topic::VIEW;
+            }
+            Act::NoteRename(path) => {
+                let path = std::path::PathBuf::from(path);
+                if self.st.note.as_ref() != Some(&path) {
+                    self.edit_note(path.clone());
+                }
+                let mut t = TextBox::new(&zuno_platform::util::file_stem(&path.to_string_lossy()));
+                t.anchor = 0;
+                self.st.drafts.insert(Field::NoteName, t);
+                self.st.note_drop = None;
+                self.set_field(Some(Field::NoteName));
+                self.dirty |= topic::VIEW;
+            }
+            Act::NoteDelete(path) => {
+                let path = std::path::PathBuf::from(path);
+                if self.st.note_drop.as_ref() != Some(&path) {
+                    self.st.note_drop = Some(path);
+                } else {
+                    // Leaving the text saves it first: what goes to the bin is what was seen.
+                    if self.st.note.as_ref() == Some(&path) {
+                        self.set_field(None);
+                        self.st.note = None;
+                    }
+                    if let Err(e) = zuno_core::notes::trash(&zuno_platform::util::notes_dir(), &path) {
+                        self.say(tr("That did not work"), &e.to_string());
+                    }
+                    self.st.note_drop = None;
+                }
+                self.dirty |= topic::VIEW | topic::EDIT;
+            }
+            Act::NoteFull => {
+                let note = self.st.note.clone();
+                self.open(What::Notepad, Some(at.monitor), None);
+                if let Some(p) = note {
+                    self.edit_note(p);
                 }
             }
             Act::CurrencyRefresh => {
@@ -472,7 +640,7 @@ impl App {
     fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
-        let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {
+        let Some(w) = zuno_core::tasks::to_show(&all, self.st.active) else {
             return self.launch(id.to_string(), false);
         };
         self.close(false);
@@ -600,6 +768,23 @@ impl App {
                     });
                 }
             }
+            Field::Group => {
+                if !text.is_empty() {
+                    clear(self);
+                    self.set_field(None);
+                    self.add_zone(&text);
+                }
+            }
+            Field::Rename(id) => {
+                if !text.is_empty() {
+                    clear(self);
+                    self.set_field(None);
+                    self.zone(id, |z| z.name = text);
+                    if self.panel() == Some(&What::Rename(id)) {
+                        self.close(true);
+                    }
+                }
+            }
             Field::Limits => {
                 // Explorer copies paths in quotes.
                 let from = text.trim().trim_matches('"').to_string();
@@ -618,14 +803,114 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github | Field::Currency | Field::Notes => self.set_field(None),
+            Field::NoteName => self.set_field(Some(Field::Note)),
+            // Enter is a new line there, handled with the other keys.
+            Field::Note => {}
         }
+    }
+    fn edit_note(&mut self, path: std::path::PathBuf) {
+        self.set_field(None);
+        match std::fs::read_to_string(&path) {
+            Ok(text) if text.chars().count() <= zuno_core::edit::NOTE_MOST => {
+                let mut t = TextBox::new(&text.replace("\r\n", "\n"));
+                t.lines = true;
+                self.st.drafts.insert(Field::Note, t);
+                (self.st.note, self.st.note_top, self.st.note_drop) = (Some(path), 0, None);
+                self.set_field(Some(Field::Note));
+                self.note_follow();
+            }
+            // Too long, or not text: Windows can do it, and nothing here can spoil it.
+            _ => {
+                let _ = zuno_platform::util::open(&path.to_string_lossy());
+            }
+        }
+        self.dirty |= topic::VIEW | topic::EDIT;
+    }
+    /// What has been written goes to the file.
+    pub fn save_note(&mut self) {
+        let (Some(path), Some(t)) = (&self.st.note, self.st.drafts.get(&Field::Note)) else { return };
+        let same = std::fs::read_to_string(path).is_ok_and(|old| old.replace("\r\n", "\n") == t.text);
+        if !same {
+            // Windows' editors expect both characters.
+            if let Err(e) = zuno_core::notes::atomic_write(path, t.text.replace('\n', "\r\n").as_bytes()) {
+                self.say(tr("That did not work"), &e.to_string());
+            }
+        }
+    }
+    /// The lines of the open note as the panel breaks them.
+    fn note_lines(&self) -> Vec<(usize, usize)> {
+        let sh = self.gfx.shared.clone();
+        let width = crate::views::widgets::note_width(&self.st);
+        zuno_core::edit::wrap(self.st.draft(Field::Note), width, |s| sh.measure(s, crate::views::widgets::NOTE_SIZE, 400, None).0)
+    }
+    /// Keep the line with the caret in sight.
+    pub fn note_follow(&mut self) {
+        let lines = self.note_lines();
+        let caret = self.st.drafts.get(&Field::Note).map_or(0, |t| t.caret);
+        let at = lines.iter().rposition(|l| l.0 <= caret).unwrap_or(0);
+        let rows = crate::views::widgets::note_rows(&self.st);
+        self.st.note_top = self.st.note_top.min(at).max((at + 1).saturating_sub(rows));
+        self.dirty |= topic::EDIT;
+    }
+    pub fn note_scroll(&mut self, by: i32) {
+        let most = self.note_lines().len().saturating_sub(crate::views::widgets::note_rows(&self.st));
+        self.st.note_top = (self.st.note_top as i32 + by).clamp(0, most as i32) as usize;
+        self.dirty |= topic::EDIT;
+    }
+    /// A click or a drag at a point of the editor, measured from its top left.
+    pub fn note_point(&mut self, x: f32, y: f32, select: bool) {
+        let lines = self.note_lines();
+        let row = (y / crate::views::widgets::NOTE_LINE).floor().max(0.0) as usize + self.st.note_top;
+        let Some(&(from, to)) = lines.get(row.min(lines.len().saturating_sub(1))) else { return };
+        let sh = self.gfx.shared.clone();
+        let Some(t) = self.st.drafts.get_mut(&Field::Note) else { return };
+        let line: String = t.text.chars().skip(from).take(to - from).collect();
+        t.place(from + sh.char_at(&line, crate::views::widgets::NOTE_SIZE, 400, x), select);
+        self.note_follow();
+    }
+    /// The keys that mean something else in a text of many lines; `true` when this was one.
+    pub fn note_key(&mut self, k: u16, ctrl: bool, shift: bool) -> bool {
+        use windows::Win32::UI::Input::KeyboardAndMouse::*;
+        let lines = self.note_lines();
+        let sh = self.gfx.shared.clone();
+        let wide = |s: &str| sh.measure(s, crate::views::widgets::NOTE_SIZE, 400, None).0;
+        let rows = crate::views::widgets::note_rows(&self.st);
+        let Some(t) = self.st.drafts.get_mut(&Field::Note) else { return false };
+        let at = lines.iter().rposition(|l| l.0 <= t.caret).unwrap_or(0);
+        let text: Vec<char> = t.text.chars().collect();
+        let part = |a: usize, b: usize| text[a..b].iter().collect::<String>();
+        let k = VIRTUAL_KEY(k);
+        match k {
+            VK_RETURN => t.insert("\n"),
+            VK_HOME if !ctrl => t.place(lines[at].0, shift),
+            VK_END if !ctrl => t.place(lines[at].1, shift),
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT => {
+                let by = if matches!(k, VK_UP | VK_DOWN) { 1 } else { rows };
+                let to = if matches!(k, VK_UP | VK_PRIOR) { at.saturating_sub(by) } else { (at + by).min(lines.len() - 1) };
+                let x = wide(&part(lines[at].0, t.caret.clamp(lines[at].0, lines[at].1)));
+                t.place(lines[to].0 + sh.char_at(&part(lines[to].0, lines[to].1), crate::views::widgets::NOTE_SIZE, 400, x), shift);
+            }
+            _ => return false,
+        }
+        true
     }
     /// Fields that hold a setting take effect when they are left.
     pub fn commit_field(&mut self) {
         let Some(f) = self.st.field else { return };
         let t = self.st.draft(f).trim().to_string();
         match f {
+            Field::Note => self.save_note(),
+            Field::NoteName => {
+                let Some(path) = self.st.note.clone() else { return };
+                match zuno_core::notes::rename(&path, &t) {
+                    Ok(to) => self.st.note = Some(to),
+                    Err(e) => self.say(tr("That did not work"), &e.to_string()),
+                }
+                self.dirty |= topic::VIEW;
+            }
             Field::Name => self.set(|c| c.general.name = t),
+            // Clicking elsewhere keeps what was typed.
+            Field::Rename(id) if !t.is_empty() => self.zone(id, |z| z.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             Field::Github => {
                 // A pasted address of the profile is fine too.
@@ -637,7 +922,7 @@ impl App {
     }
 
     /// The colour under the pointer, and the click that takes it.
-    pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
+    pub fn picked(&mut self, p: Option<(zuno_core::color::Color, i32, i32, bool)>) {
         self.shown.picker = None;
         self.dirty |= topic::VIEW;
         let Some((c, x, y, taken)) = p else { return };
@@ -657,5 +942,21 @@ impl App {
         self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
+    }
+}
+
+/// What a widget is called.
+pub fn kind_name(k: zuno_core::zones::Kind) -> &'static str {
+    use zuno_core::zones::Kind;
+    match k {
+        Kind::Group => tr("Desktop"),
+        Kind::Photo => tr("Photo"),
+        Kind::Clock => tr("Clock"),
+        Kind::Calendar => tr("Calendar"),
+        Kind::Weather => tr("Weather"),
+        Kind::Music => tr("Music"),
+        Kind::Battery => tr("Battery"),
+        Kind::System => tr("System"),
+        Kind::Todo => tr("To do"),
     }
 }

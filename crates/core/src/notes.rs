@@ -17,7 +17,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_file_name(format!(".smooth-note-{}.tmp", serial()));
+    let tmp = path.with_file_name(format!(".zuno-note-{}.tmp", serial()));
     let mut f = OpenOptions::new().create_new(true).write(true).open(&tmp)?;
     let res = (|| {
         f.write_all(data)?;
@@ -32,10 +32,7 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> io::Result<()> {
 }
 
 pub fn is_note_file(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str(),
-        "md" | "markdown" | "txt" | "text" | "log" | "json" | "toml" | "yaml" | "yml"
-    )
+    matches!(path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase().as_str(), "md" | "markdown" | "txt" | "text" | "log" | "json" | "toml" | "yaml" | "yml")
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +90,25 @@ pub fn create(dir: &Path, name: &str) -> io::Result<Note> {
     Ok(Note::from_text(path, String::new(), modified))
 }
 
+/// Gives a note another name; never over another note. Returns where it is now.
+pub fn rename(path: &Path, name: &str) -> io::Result<PathBuf> {
+    // What a file name cannot hold is left out, so that nothing lands in another folder.
+    let name: String = name.chars().filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c)).collect();
+    let name = name.trim().trim_end_matches('.');
+    if name.is_empty() {
+        return Ok(path.to_path_buf());
+    }
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("txt");
+    let to = path.with_file_name(format!("{name}.{ext}"));
+    // Only the case of the letters changing is the same file, not another one.
+    let same = to.to_string_lossy().to_lowercase() == path.to_string_lossy().to_lowercase();
+    if to.exists() && !same {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "a note has that name"));
+    }
+    fs::rename(path, &to)?;
+    Ok(to)
+}
+
 /// Moves a note into `dir/.trash/` rather than deleting it permanently.
 pub fn trash(dir: &Path, path: &Path) -> io::Result<()> {
     let bin = dir.join(".trash");
@@ -123,13 +139,18 @@ mod tests {
 
     #[test]
     fn create_load_and_trash() {
-        let dir = std::env::temp_dir().join(format!("smooth-notes-test-{}", serial()));
+        let dir = std::env::temp_dir().join(format!("zuno-notes-test-{}", serial()));
         let n = create(&dir, "Meeting").unwrap();
         atomic_write(&n.path, b"Agenda\n1. Ship").unwrap();
         let all = load(&dir);
         assert_eq!(all.len(), 1);
         assert_eq!(all[0].preview, "Agenda");
-        trash(&dir, &n.path).unwrap();
+        let taken = create(&dir, "Taken").unwrap();
+        assert!(rename(&n.path, "Taken").is_err());
+        let renamed = rename(&n.path, "../Plan?").unwrap();
+        assert_eq!((renamed.parent(), renamed.file_name().unwrap().to_str()), (Some(dir.as_path()), Some("..Plan.txt")));
+        trash(&dir, &renamed).unwrap();
+        trash(&dir, &taken.path).unwrap();
         assert!(load(&dir).is_empty());
         let _ = fs::remove_dir_all(&dir);
     }

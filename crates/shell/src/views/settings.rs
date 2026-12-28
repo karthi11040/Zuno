@@ -3,13 +3,13 @@ use super::bar::{limit, utc};
 use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::*;
-use smooth_core::date::minutes;
-use smooth_core::i18n::{plural, tr};
-use smooth_core::release::Version;
-use smooth_core::usage::seats;
-use smooth_core::{rect, Rect};
 use std::rc::Rc;
+use zuno_core::config::*;
+use zuno_core::date::minutes;
+use zuno_core::i18n::{plural, tr};
+use zuno_core::release::Version;
+use zuno_core::usage::seats;
+use zuno_core::{rect, Rect};
 
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
@@ -23,6 +23,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
         Page::Notch => (g::WINDOW, tr("Notch")),
+        Page::Groups => (g::FOLDER, tr("Desktop groups")),
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
@@ -42,7 +43,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.text(zuno_core::APP, top, 15.0, 600, c.text);
     nav.cut_top(6.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
@@ -65,6 +66,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.spot(head, tr("Move"), 0.0, Act::MoveSheet).glow = None;
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
@@ -136,6 +138,38 @@ impl List<'_, '_, '_> {
         // Whoever cannot see the row hears which one it is.
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
+    /// One island: its place in the bar with arrows to change it, and a switch unless it is part of the bar itself.
+    fn island(&mut self, i: Island, at: Option<usize>, n: usize) {
+        let name = island_name(i);
+        let Some(r) = self.card(name, "", 130.0) else { return };
+        let c = self.ui.c;
+        let mut q = r.inset(ROW_PAD, 0.0);
+        let switch = q.cut_right(42.0);
+        if !i.fixed() && i != Island::Tray {
+            let on = at.is_some();
+            let t = rect(switch.x, switch.cy() - 12.0, 42.0, 24.0);
+            self.ui.p.fill(t, 12.0, if on { c.accent } else { c.track });
+            self.ui.p.circle(if on { t.right() - 12.0 } else { t.x + 12.0 }, t.cy(), 8.5, if on { c.on_accent } else { c.dim });
+            let act = Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) }));
+            self.ui.spot(t, name, 12.0, act).role = Role::Toggle(on);
+        }
+        let Some(at) = at else { return };
+        q.cut_right(12.0);
+        for (glyph, label, to) in [(g::DOWN, tr("Move later"), at + 1), (g::UP, tr("Move earlier"), at.wrapping_sub(1))] {
+            let b = q.cut_right(34.0).center(30.0, 30.0);
+            if to >= n {
+                self.ui.p.icon(glyph, b, 12.0, c.faint.alpha(0.3));
+                continue;
+            }
+            let act = Act::Set(Rc::new(move |c| {
+                if at < c.bar.order.len() && to < c.bar.order.len() {
+                    c.bar.order.swap(at, to);
+                }
+            }));
+            self.ui.p.fill(b, 9.0, c.track);
+            self.ui.icon_button(b, glyph, label, act).detail = name.into();
+        }
+    }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
         let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
@@ -193,7 +227,20 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            let called = |x: Lang| if x == Lang::Auto { tr("Automatic") } else { zuno_core::i18n::name(x) };
+            let now = format!("{}  {}", called(cfg.general.language), if st.lang_open { '▴' } else { '▾' });
+            l.button(tr("Language"), "", &now, Act::Languages);
+            if st.lang_open {
+                for &x in Lang::ALL {
+                    let on = x == cfg.general.language;
+                    if let Some(r) = l.card(called(x), "", 24.0) {
+                        if on {
+                            l.ui.p.icon(g::CHECK, rect(r.right() - ROW_PAD - 16.0, r.y, 16.0, r.h), 13.0, l.ui.c.accent);
+                        }
+                        l.ui.spot(r, called(x), ROW_RADIUS, Act::Set(Rc::new(move |c| c.general.language = x))).role = Role::Radio(on);
+                    }
+                }
+            }
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -227,6 +274,11 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Bar => {
+            l.toggle(tr("MacBook style"), tr("A bar along the top, the island in the middle and a dock below"), cfg.general.mac_layout, |c| c.general.mac_layout ^= true);
+            if cfg.general.mac_layout {
+                l.pick(tr("Top bar width"), "", picks!(cfg.bar.top_width, bar.top_width; "100%" => 1.0, "85%" => 0.85, "70%" => 0.7, "55%" => 0.55));
+                l.pick(tr("Dock size"), "", picks!(cfg.bar.dock_size, bar.dock_size; tr("Small") => 1.0, tr("Normal") => 1.3, tr("Large") => 1.6, tr("Larger") => 1.9));
+            }
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
@@ -249,20 +301,13 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications, codes and the volume.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands along the bar to arrange them."));
+            l.note(tr("Drag islands along the bar, or use the arrows. The list is in the order of the bar."));
             l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
-                let on = cfg.bar.order.contains(&i);
-                l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
-                if on {
-                    l.button(&format!("  ↳ {}", island_name(i)), tr("Move earlier in bar order"), "↑", Act::Set(Rc::new(move |c| {
-                        if let Some(pos) = c.bar.order.iter().position(|x| *x == i) {
-                            if pos > 0 {
-                                c.bar.order.swap(pos, pos - 1);
-                            }
-                        }
-                    })));
-                }
+            // What is on the bar, left to right, and then what could be.
+            let off = Island::ALL.iter().copied().filter(|i| !cfg.bar.order.contains(i) && *i != Island::Tray);
+            for i in cfg.bar.order.iter().copied().chain(off) {
+                let at = cfg.bar.order.iter().position(|x| *x == i);
+                l.island(i, at, cfg.bar.order.len());
             }
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -287,6 +332,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Home => {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
+            l.toggle(tr("Song lyrics"), tr("Asks lrclib.net by title and artist"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
@@ -314,9 +360,58 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Enable Notch"), tr("Runs as a separate top Dynamic Island without moving your bottom taskbar"), cfg.general.notch_enabled, |c| {
                 c.general.notch_enabled ^= true;
             });
+            l.pick(tr("Open the notch"), "", picks!(cfg.general.notch_hover, general.notch_hover; tr("On click") => false, tr("On hover") => true));
+            l.toggle(tr("Song lyrics"), tr("Asks lrclib.net by title and artist"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
             l.toggle(tr("Show notifications in pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
+            l.toggle(tr("Device and power alerts"), tr("Plugging in, pulling out, charger, connections and updates"), cfg.alerts.devices, |c| c.alerts.devices ^= true);
+            l.toggle(tr("Battery ring in the notch"), "", cfg.alerts.battery_ring, |c| c.alerts.battery_ring ^= true);
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots in pill"), tr("They wait in the pill for 90 seconds, ready to drag"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+        }
+        Page::Groups => {
+            l.section(tr("Desktop groups"));
+            l.toggle(tr("Enable Desktop groups"), tr("Named pieces of glass on the desktop, below every window"), cfg.general.desktop_groups, |c| c.general.desktop_groups ^= true);
+            if cfg.general.desktop_groups {
+                l.field(tr("New group"), tr("Type a name and press Enter"), Field::Group, tr("Name"));
+                // A widget that is on the desktop is not offered a second time.
+                for k in zuno_core::zones::Kind::WIDGETS.into_iter().filter(|k| !st.zones.iter().any(|z| z.kind == *k)) {
+                    l.button(crate::acts::kind_name(k), tr("A widget on the desktop"), tr("Add"), Act::WidgetNew(k));
+                }
+                // What is on the desktop already can be customised or removed here.
+                for z in st.zones.iter().filter(|z| z.kind != zuno_core::zones::Kind::Group) {
+                    let name = crate::acts::kind_name(z.kind);
+                    let pct = (z.opacity * 100.0).round() as i32;
+                    let sub = if matches!(z.kind, zuno_core::zones::Kind::Photo | zuno_core::zones::Kind::Clock | zuno_core::zones::Kind::Calendar | zuno_core::zones::Kind::System) {
+                        format!("{pct}% · {}", crate::views::zone::style_label(z))
+                    } else {
+                        format!("{} {pct}%", tr("Opacity"))
+                    };
+                    if let Some(q) = l.row(name, &sub, 152.0) {
+                        let c = l.ui.c;
+                        let mut right = q;
+                        let del = right.cut_right(32.0).center(30.0, 30.0);
+                        l.ui.icon_button(del, g::DELETE, tr("Delete"), Act::ZoneRemove(z.id)).detail = name.into();
+                        right.cut_right(4.0);
+                        let cust = right.cut_right(32.0).center(30.0, 30.0);
+                        l.ui.p.fill(cust, 8.0, c.track);
+                        l.ui.icon_button(cust, g::EDIT, tr("Customize & opacity"), Act::ZoneRename(z.id));
+                        right.cut_right(4.0);
+                        let plus = right.cut_right(30.0).center(28.0, 28.0);
+                        l.ui.p.fill(plus, 8.0, c.track);
+                        l.ui.icon_button(plus, g::ADD, tr("More opaque"), Act::ZoneGlass(z.id, z.opacity + 0.15));
+                        right.cut_right(4.0);
+                        let minus = right.cut_right(30.0).center(28.0, 28.0);
+                        l.ui.button(minus, None, "−", Kind::Normal, Act::ZoneGlass(z.id, z.opacity - 0.15)).detail = tr("More transparent").into();
+                    }
+                }
+                for z in st.zones.iter().filter(|z| z.kind == zuno_core::zones::Kind::Group) {
+                    let n = z.items.len() + z.tabs.iter().map(|t| t.items.len()).sum::<usize>();
+                    l.field(&z.name, tr("Type a new name and press Enter"), Field::Rename(z.id), tr("Rename"));
+                    l.button(&z.name, "", tr("Change icon…"), Act::ChooseIcon(format!("zone:{}", z.id)));
+                    l.button(&z.name, &plural(n as u64, "item", "items", ["element", "elementy", "elementów"]), tr("Remove"), Act::ZoneRemove(z.id));
+                }
+                l.note(tr("Drop files, folders or programs on a group. They stay where they are; the group only points to them. Move it by its header, resize it by the corner, and click the header to roll it up."));
+            }
         }
         Page::Alerts => {
             l.section(tr("Notifications"));
@@ -325,12 +420,6 @@ fn rows(l: &mut List, p: Page) {
             l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; "4 s" => 4, "6 s" => 6, "10 s" => 10, "20 s" => 20, "30 s" => 30, "60 s" => 60));
             l.toggle(tr("Offer login codes"), tr("A code from a message is one click from the clipboard"), cfg.alerts.codes, |c| c.alerts.codes ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
-            l.section("T3 Code");
-            l.pick(
-                tr("Agents"),
-                if st.found.t3.is_some() { tr("The pill tells, a click opens the thread") } else { tr("T3 Code is not on this computer") },
-                picks!(cfg.alerts.agents, alerts.agents; tr("Off") => Agents::Off, tr("When needed") => Agents::Needed, tr("Also when done") => Agents::All),
-            );
             l.section(tr("From other programs"));
             for id in &cfg.alerts.muted {
                 let k = id.clone();
@@ -342,6 +431,12 @@ fn rows(l: &mut List, p: Page) {
             l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
+            l.section(tr("Shortcuts for everything"));
+            for (letter, what, _) in crate::hotkeys::all(cfg) {
+                if let Some(q) = l.row(what, "", 170.0) {
+                    l.ui.right(&format!("Ctrl + Alt + Shift + {letter}"), q, 12.5, 600, l.ui.c.dim);
+                }
+            }
             l.section(tr("Taken over from Windows"));
             l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
             l.toggle("Alt+Tab", tr("Live window switcher; type to filter, Del closes"), cfg.general.alt_tab, |c| c.general.alt_tab ^= true);
@@ -382,7 +477,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| c.ai.codex ^= true);
             for (i, s) in cfg.ai.sources.iter().enumerate() {
-                let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
+                let name = if s.starts_with("https://") { short_url(s) } else { zuno_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
                     Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
@@ -446,7 +541,6 @@ fn rows(l: &mut List, p: Page) {
                 );
             }
             l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-            l.toggle(tr("Desktop groups"), tr("Show named icon groups on the desktop layer"), cfg.general.desktop_groups, |c| c.general.desktop_groups ^= true);
             l.section(tr("Accounts"));
             l.field("GitHub", tr("Shows public contributions of this user"), Field::Github, tr("User name"));
             l.section(tr("Currency"));
@@ -459,10 +553,13 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Remember what I copy"), tr("Passwords from password managers are always skipped"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
             l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo), calendars at the addresses you add, public contributions from GitHub. Web searches open in your browser."));
-            l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
+            l.button(tr("Your data"), "", tr("Open folder"), Act::Url(zuno_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
-            l.section(smooth_core::APP);
+            l.section(zuno_core::APP);
+            if let Some(url) = zuno_core::COFFEE {
+                l.button(tr("Buy me a coffee"), tr("If Zuno is useful to you"), tr("Open"), Act::Url(url.into()));
+            }
             let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
@@ -499,11 +596,11 @@ fn accent(l: &mut List) {
             "windows" => "W",
             _ => "",
         };
-        let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
-        let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
+        let own = st.look.accent.filter(|_| *hex == "windows").map(|c| zuno_core::color::readable(zuno_core::color::rgb(c)));
+        let col = own.or(zuno_core::color::Color::parse(hex)).unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if !letter.is_empty() {
-            l.ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
+            l.ui.center(letter, r, 11.0, 600, zuno_core::color::rgb(0x101014));
         }
         if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);

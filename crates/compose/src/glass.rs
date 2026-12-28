@@ -4,9 +4,6 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
-use smooth_motion::{Animated, Spring};
-use smooth_shapes::color::{Color, Palette};
-use smooth_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -15,6 +12,9 @@ use windows::Foundation::{IReference, PropertyValue, TimeSpan};
 use windows::Graphics::Effects::IGraphicsEffectSource;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
+use zuno_motion::{Animated, Spring};
+use zuno_shapes::color::{Color, Palette};
+use zuno_shapes::{rect, Rect};
 
 pub fn ui_color(c: Color) -> windows::UI::Color {
     let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -56,6 +56,30 @@ impl GlassStyle {
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
         Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+    }
+}
+
+/// A square with a quarter circle cut out of its outer lower corner, premultiplied BGRA.
+fn shoulder_pixels(n: u32, col: Color, right: bool) -> Vec<u8> {
+    let r = n as f32;
+    (0..n * n)
+        .flat_map(|i| {
+            let (x, y) = ((i % n) as f32 + 0.5, (i / n) as f32 + 0.5);
+            let dx = if right { r - x } else { x };
+            let a = (dx.hypot(r - y) - r + 0.5).clamp(0.0, 1.0) * col.a;
+            [col.b, col.g, col.r, 1.0].map(|c| (c * a * 255.0).round() as u8)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_shoulder_is_full_where_it_meets_the_notch() {
+        let px = shoulder_pixels(8, Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }, false);
+        let alpha = |x: usize, y: usize| px[(y * 8 + x) * 4 + 3];
+        assert_eq!((alpha(7, 0), alpha(0, 7)), (255, 0));
     }
 }
 
@@ -106,6 +130,10 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// The curves that join a hanging notch to the top of the screen, and what they were made from.
+    shoulders: RefCell<Option<(u32, Color, [SpriteVisual; 2])>>,
+    black: Cell<bool>,
+    hide_rim: Cell<bool>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -181,6 +209,9 @@ impl Glass {
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
             frost: RefCell::new(None),
+            shoulders: RefCell::new(None),
+            black: Cell::new(false),
+            hide_rim: Cell::new(false),
         })
     }
 
@@ -199,6 +230,40 @@ impl Glass {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         Ok(x)
+    }
+
+    /// Curves of `size` pixels beside glass that reaches above the screen; 0 takes them away. They
+    /// show only while it does: a panel that has grown from it floats free.
+    // shortcut: a plain colour, not blurred like the body; a mask cannot take the live backdrop.
+    pub fn shoulders(&self, size: u32, col: Color) -> Result<()> {
+        let mut held = self.shoulders.borrow_mut();
+        if held.as_ref().map_or(size == 0, |h| h.0 == size && h.1 == col) {
+            return Ok(());
+        }
+        if let Some((.., old)) = held.take() {
+            for v in &old {
+                self.above.Children()?.Remove(v)?;
+            }
+        }
+        if size == 0 {
+            return Ok(());
+        }
+        let c = &self.gfx.compositor;
+        let make = |right: bool| -> Result<SpriteVisual> {
+            let px = shoulder_pixels(size, col, right);
+            let layer = self.gfx.layer()?;
+            layer.paint(size as f32, size as f32, 1.0, |p| p.raw(size, size, &px))?;
+            let v = c.CreateSpriteVisual()?;
+            v.SetBrush(layer.brush())?;
+            v.SetSize(Vector2 { X: size as f32, Y: size as f32 })?;
+            let x = if right { "g.px + g.w * (1 - g.ax) - 0.5".into() } else { format!("g.px - g.w * g.ax - {} + 0.5", size) };
+            v.StartAnimation(h!("Offset"), &self.expr(&HSTRING::from(format!("Vector3({x}, 0, 0)")))?)?;
+            v.StartAnimation(h!("Opacity"), &self.expr(h!("(g.py - g.h * g.ay) < -1 ? 1 : 0"))?)?;
+            self.above.Children()?.InsertAtTop(&v)?;
+            Ok(v)
+        };
+        *held = Some((size, col, [make(false)?, make(true)?]));
+        Ok(())
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
@@ -257,7 +322,60 @@ impl Glass {
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)?;
+        if self.black.get() {
+            self.apply_notch()?;
+        }
+        Ok(())
+    }
+
+    fn apply_notch(&self) -> Result<()> {
+        let c = &self.gfx.compositor;
+        self.backdrop.SetIsVisible(false)?;
+        self.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(Color::BLACK))?)?;
+        let rim = c.CreateLinearGradientBrush()?;
+        rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.76, ui_color(Color::BLACK.alpha(0.0)))?)?;
+        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(Color::WHITE.alpha(0.10)))?)?;
+        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)
+    }
+
+    /// Solid black hardware-notch appearance with no live blur bleed-through, or restore glass.
+    pub fn notch_style(&self, on: bool, s: &GlassStyle, p: &Palette) -> Result<()> {
+        if self.black.replace(on) == on {
+            return Ok(());
+        }
+        if on {
+            self.apply_notch()
+        } else {
+            self.backdrop.SetIsVisible(true)?;
+            self.style(s, p)
+        }
+    }
+
+    /// Hide the outer rim stroke (for edge-to-edge bars that draw their own bottom hairline).
+    pub fn hide_rim(&self, on: bool) -> Result<()> {
+        if self.hide_rim.replace(on) != on {
+            self.rim.SetIsVisible(!on)?;
+        }
+        Ok(())
+    }
+
+    /// Without a body of its own, for content that lies on a bar; or with one again.
+    pub fn bare(&self, on: bool) -> Result<()> {
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            v.SetIsVisible(!on && (!self.black.get() || !std::ptr::eq(v, &self.backdrop)))?;
+        }
+        self.rim.SetIsVisible(!on && !self.hide_rim.get())
+    }
+
+    /// How solid the glass is, 0–1: lower values turn widgets sheer and translucent.
+    pub fn solidity(&self, v: f32) -> Result<()> {
+        let v = v.clamp(0.0, 1.0);
+        self.tint.SetOpacity(v)?;
+        let backdrop = if v <= 0.15 { (v * 2.5).clamp(0.06, 0.4) } else { (v + 0.25).min(1.0) };
+        self.backdrop.SetOpacity(backdrop)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

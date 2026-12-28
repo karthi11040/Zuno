@@ -1,7 +1,30 @@
 # Changes
 
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
-those who use Smooth: what they will notice, in plain words.
+those who use Zuno: what they will notice, in plain words.
+
+## 1.0.0
+
+Smooth is now called Zuno.
+
+### New
+
+- MacBook-style top menu bar with curved Dynamic Notch, greeting and battery ring at rest, and auto-aligned bar widgets (Memory, CPU, Disks, Network, AI limits, GitHub, Currency, Notes, Screen time, Wallpaper, and pinned tray icons).
+- Non-fullscreen windows stay clamped cleanly below the top bar, and the hidden bottom dock wakes immediately on pointer reach.
+- Live battery indicator with charging bolt, plug/full-charge state, and yellow low-battery warning.
+- Bluetooth quick settings now support clicking devices to connect, explicit Disconnect buttons for Bluetooth and Wi-Fi, Refresh buttons in both headers, and a top-bar Bluetooth status icon showing Off, On, or the connected device icon (earbuds, speaker, headphones, etc.).
+- Fast synced song lyrics via `lrclib.net/api/get` (with search fallback and multi-timestamp LRC support), multi-line wrapping in both the Notch/Pill and Home panel, and a mirrored Song lyrics switch under Settings → Notch.
+- Upgraded desktop widgets and groups: 6 Clock & Date styles, 4 Calendar styles, 4 System monitor styles, 4 Studio Photo frame styles with reliable per-photo delete, responsive text compression, and per-widget opacity controls.
+- Instant wallpaper and Windows theme colour sync via zero-idle OS watchers.
+- Instant Alt+Tab close button (removes the window from the switcher immediately with a larger click target).
+- Automatic background heap, working-set, and Direct2D/DXGI memory trimming (~24–31 MB idle working set).
+- The Notch: the pill can sit at the top of the screen while the rest of the bar stays at the bottom. Turn it on under Settings → Notch.
+- Desktop groups: named pieces of glass on the desktop that keep files, folders and programs together. Make one under Settings → Desktop groups and drop things on it.
+- Shortcuts for everything: Ctrl+Alt+Shift and a letter. The list is under Settings → Shortcuts.
+- Spanish, French, German, Hindi and Tamil.
+- Settings stay open until you close them.
+- Support for T3 Code is gone.
+- Notes, currency rates, and the years before this one in the GitHub island.
 
 ## 0.5.0
 

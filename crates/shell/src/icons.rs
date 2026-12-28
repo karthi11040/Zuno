@@ -1,7 +1,7 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
-use smooth_platform::image::Pixels;
-use smooth_platform::{apps, image};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use zuno_platform::image::Pixels;
+use zuno_platform::{apps, image};
 
 /// Pixels of an app icon; depends on how fine the screens are.
 pub static SIZE: AtomicI32 = AtomicI32::new(64);
@@ -11,6 +11,23 @@ pub const FACE: &str = "face:";
 
 /// Pictures to look at closely: only a few of them are kept.
 pub const BIG: &str = "big:";
+
+/// The mark of a service whose limits are shown, 64 pixels square.
+pub fn maker(name: &str) -> Option<std::rc::Rc<zuno_compose::Bitmap>> {
+    use zuno_compose::Bitmap;
+    thread_local! {
+        static MARKS: [std::rc::Rc<Bitmap>; 2] = [
+            Bitmap::new(64, 64, include_bytes!("../res/claude.bgra").to_vec()),
+            Bitmap::new(64, 64, include_bytes!("../res/codex.bgra").to_vec()),
+        ];
+    }
+    let i = match name {
+        "Claude" => 0,
+        "Codex" => 1,
+        _ => return None,
+    };
+    MARKS.with(|m| Some(m[i].clone()))
+}
 
 /// Slow; runs on a worker thread.
 pub fn load(key: &str) -> Option<Pixels> {

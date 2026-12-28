@@ -1,8 +1,6 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
 use crate::util::{file_stem, hwnd, id, process_path, reg_keys, reg_text, text};
 use crate::Post;
-use smooth_core::layout::land;
-use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -17,9 +15,12 @@ use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::Shell::PropertiesSystem::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+use zuno_core::layout::{clamp_top, land};
+use zuno_core::{rect, Rect};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Win {
@@ -157,6 +158,10 @@ impl Lister {
     }
 }
 
+/// The desktop itself, which is a window like any other to Windows.
+pub fn is_desktop(h: isize) -> bool {
+    matches!(class(hwnd(h)).as_str(), "Progman" | "WorkerW")
+}
 pub fn foreground() -> isize {
     unsafe { id(GetForegroundWindow()) }
 }
@@ -286,6 +291,73 @@ pub fn move_to(h: isize, l: &Landing) -> bool {
             let _ = ShowWindowAsync(w, SW_MAXIMIZE);
         }
         true
+    }
+}
+
+/// Ensures non-fullscreen windows stay at or below `min_top` on `monitor`.
+/// Returns `true` when an adjustment was posted.
+pub fn clamp_below_top(h: isize, monitor: isize, min_top: i32, max_bottom: i32) -> bool {
+    thread_local!(static COOLDOWN: RefCell<HashMap<isize, Instant>> = RefCell::new(HashMap::new()));
+    unsafe {
+        if (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 {
+            return false;
+        }
+        let w = hwnd(h);
+        if h == 0 || !IsWindow(Some(w)).as_bool() || !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() || cloaked(w) {
+            return false;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(w, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return false;
+        }
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(w, GWL_EXSTYLE) as u32);
+        if overlay_style(ex) {
+            return false;
+        }
+        let m = MonitorFromWindow(w, MONITOR_DEFAULTTONULL);
+        if m.0 as isize != monitor {
+            return false;
+        }
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(m, &mut info).as_bool() {
+            return false;
+        }
+        let mut r = RECT::default();
+        if GetWindowRect(w, &mut r).is_err() {
+            return false;
+        }
+        let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
+        let zoomed = IsZoomed(w).as_bool();
+        if is_fullscreen_window(&class(w), style, zoomed, r, info.rcMonitor) {
+            return false;
+        }
+        let mut q = r;
+        let mut edges = [0.0f32; 4];
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).is_ok() {
+            edges = [q.left - r.left, q.top - r.top, r.right - q.right, r.bottom - q.bottom].map(|e| e.max(0) as f32);
+        }
+        if q.top >= min_top || q.bottom <= info.rcMonitor.top {
+            return false;
+        }
+        let skip = COOLDOWN.with_borrow(|c| c.get(&h).is_some_and(|t| t.elapsed() < Duration::from_millis(600)));
+        if skip {
+            return false;
+        }
+        COOLDOWN.with_borrow_mut(|c| {
+            c.retain(|_, t| t.elapsed() < Duration::from_secs(5));
+            c.insert(h, Instant::now());
+        });
+        if zoomed && info.rcWork.top >= min_top {
+            let _ = ShowWindowAsync(w, SW_SHOWNORMAL);
+            let _ = ShowWindowAsync(w, SW_SHOWMAXIMIZED);
+            return true;
+        }
+        let work_bottom = info.rcWork.bottom.min(max_bottom).max(min_top + 1);
+        let Some(target) = clamp_top(from(r), edges, min_top as f32, work_bottom as f32) else {
+            return false;
+        };
+        SetWindowPos(w, None, target.x.round() as i32, target.y.round() as i32, target.w.round() as i32, target.h.round() as i32, SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS).is_ok()
     }
 }
 fn id_of(m: HMONITOR) -> isize {
@@ -544,6 +616,21 @@ pub fn describe(exe: &str) -> String {
         (!s.trim().is_empty()).then(|| s.trim().to_string())
     };
     read().unwrap_or_else(|| file_stem(exe))
+}
+
+/// Put away the small box Windows shows for brightness. It brings it back itself the next time.
+pub fn hide_flyout() {
+    unsafe {
+        let mut w = FindWindowExW(None, None, w!("XamlExplorerHostIslandWindow"), None).ok();
+        while let Some(h) = w {
+            let mut r = RECT::default();
+            // Other things of Windows use this kind of window too; only a small flat one is the box.
+            if IsWindowVisible(h).as_bool() && GetWindowRect(h, &mut r).is_ok() && r.right - r.left < 600 && r.bottom - r.top < 200 {
+                let _ = ShowWindow(h, SW_HIDE);
+            }
+            w = FindWindowExW(None, Some(h), w!("XamlExplorerHostIslandWindow"), None).ok();
+        }
+    }
 }
 
 #[cfg(test)]

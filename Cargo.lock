@@ -115,63 +115,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "smooth-compose"
-version = "1.0.0"
-dependencies = [
- "smooth-motion",
- "smooth-shapes",
- "windows",
- "windows-core",
- "windows-numerics",
-]
-
-[[package]]
-name = "smooth-core"
-version = "1.0.0"
-dependencies = [
- "serde",
- "serde_json",
- "smooth-shapes",
- "toml 0.9.12+spec-1.1.0",
-]
-
-[[package]]
-name = "smooth-motion"
-version = "1.0.0"
-
-[[package]]
-name = "smooth-platform"
-version = "1.0.0"
-dependencies = [
- "smooth-core",
- "windows",
- "windows-collections",
- "windows-core",
-]
-
-[[package]]
-name = "smooth-shapes"
-version = "1.0.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "smooth-shell"
-version = "1.0.0"
-dependencies = [
- "serde_json",
- "smooth-compose",
- "smooth-core",
- "smooth-motion",
- "smooth-platform",
- "windows",
- "windows-core",
- "windows-numerics",
- "winresource",
-]
-
-[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -405,3 +348,60 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zuno-compose"
+version = "1.0.0"
+dependencies = [
+ "windows",
+ "windows-core",
+ "windows-numerics",
+ "zuno-motion",
+ "zuno-shapes",
+]
+
+[[package]]
+name = "zuno-core"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "toml 0.9.12+spec-1.1.0",
+ "zuno-shapes",
+]
+
+[[package]]
+name = "zuno-motion"
+version = "1.0.0"
+
+[[package]]
+name = "zuno-platform"
+version = "1.0.0"
+dependencies = [
+ "windows",
+ "windows-collections",
+ "windows-core",
+ "zuno-core",
+]
+
+[[package]]
+name = "zuno-shapes"
+version = "1.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "zuno-shell"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+ "windows",
+ "windows-core",
+ "windows-numerics",
+ "winresource",
+ "zuno-compose",
+ "zuno-core",
+ "zuno-motion",
+ "zuno-platform",
+]

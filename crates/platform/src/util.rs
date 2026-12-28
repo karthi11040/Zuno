@@ -35,13 +35,31 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Zuno`, or `SMOOTH_HOME` for tests and portable use.
+/// `%LOCALAPPDATA%\Zuno`, or `ZUNO_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("SMOOTH_HOME") {
+    if let Some(p) = std::env::var_os("ZUNO_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join(smooth_core::APP)
+    base.join(zuno_core::APP)
+}
+
+/// `Documents\zunonotes`, one `.txt` per note. A test or portable copy keeps them with its data.
+pub fn notes_dir() -> PathBuf {
+    use windows::Win32::UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+    let old = data_dir().join("notes");
+    if std::env::var_os("ZUNO_HOME").is_some() {
+        return old;
+    }
+    let Ok(docs) = (unsafe { SHGetKnownFolderPath(&FOLDERID_Documents, KF_FLAG_DEFAULT, None) }) else { return old };
+    let new = PathBuf::from(take(docs)).join("zunonotes");
+    // Notes from before are copied once; the old ones stay where they were.
+    if !new.exists() && std::fs::create_dir_all(&new).is_ok() {
+        for f in std::fs::read_dir(&old).into_iter().flatten().flatten().filter(|f| f.path().is_file()) {
+            let _ = std::fs::copy(f.path(), new.join(f.file_name()));
+        }
+    }
+    new
 }
 
 pub fn now() -> i64 {
@@ -350,13 +368,89 @@ pub mod session {
     }
 }
 
-/// Hand memory that was freed, but kept at hand by the heaps, back to the system.
+/// Hand memory that was freed, or clean cold pages held in the working set, back to the system.
 pub fn give_back() {
     use windows::Win32::System::Memory::*;
     use windows::Win32::System::SystemServices::*;
+    use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
     let how = HEAP_OPTIMIZE_RESOURCES_INFORMATION { Version: HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, Flags: 0 };
     unsafe {
         let _ = HeapSetInformation(None, HeapOptimizeResources, Some(&how as *const _ as _), size_of_val(&how));
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+pub(crate) enum WatchSource {
+    Dir(HANDLE),
+    Reg(HKEY, HANDLE, REG_NOTIFY_FILTER),
+}
+
+impl WatchSource {
+    pub fn dir(path: &std::path::Path, subtree: bool, filter: windows::Win32::Storage::FileSystem::FILE_NOTIFY_CHANGE) -> Option<Self> {
+        use windows::Win32::Storage::FileSystem::FindFirstChangeNotificationW;
+        let h = unsafe { FindFirstChangeNotificationW(&HSTRING::from(path.as_os_str()), subtree, filter) }.ok()?;
+        (!h.is_invalid()).then_some(Self::Dir(h))
+    }
+    pub fn reg(root: HKEY, path: &str, filter: REG_NOTIFY_FILTER) -> Option<Self> {
+        unsafe {
+            let mut key = HKEY::default();
+            RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_NOTIFY | KEY_READ, &mut key).ok().ok()?;
+            let Ok(event) = CreateEventW(None, false, false, None) else {
+                let _ = RegCloseKey(key);
+                return None;
+            };
+            let s = Self::Reg(key, event, filter);
+            s.arm().then_some(s)
+        }
+    }
+    fn handle(&self) -> HANDLE {
+        match *self {
+            Self::Dir(h) | Self::Reg(_, h, _) => h,
+        }
+    }
+    fn arm(&self) -> bool {
+        use windows::Win32::Storage::FileSystem::FindNextChangeNotification;
+        unsafe {
+            match *self {
+                Self::Dir(h) => FindNextChangeNotification(h).is_ok(),
+                Self::Reg(key, event, filter) => RegNotifyChangeKeyValue(key, false, filter, Some(event), true).is_ok(),
+            }
+        }
+    }
+}
+
+impl Drop for WatchSource {
+    fn drop(&mut self) {
+        use windows::Win32::Storage::FileSystem::FindCloseChangeNotification;
+        unsafe {
+            match *self {
+                Self::Dir(h) => {
+                    let _ = FindCloseChangeNotification(h);
+                }
+                Self::Reg(key, event, _) => {
+                    let _ = RegCloseKey(key);
+                    let _ = CloseHandle(event);
+                }
+            }
+        }
+    }
+}
+
+pub(crate) fn watch_loop(mut sources: Vec<WatchSource>, stop: Option<HANDLE>, post: crate::Post<()>) {
+    while !sources.is_empty() {
+        let mut handles: Vec<HANDLE> = sources.iter().map(WatchSource::handle).collect();
+        if let Some(s) = stop {
+            handles.push(s);
+        }
+        let r = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
+        let i = r.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+        if i >= sources.len() {
+            break;
+        }
+        if !sources[i].arm() {
+            sources.remove(i);
+        }
+        post(());
     }
 }
 

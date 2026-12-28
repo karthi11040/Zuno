@@ -38,10 +38,6 @@ choice!(
     Detail { Rings, Numbers, Names }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
-    Agents { Off, Needed, All }
-);
-choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
@@ -55,7 +51,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
+choice!(Lang { Auto, En, Pl, Es, Fr, De, Hi, Ta });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
@@ -110,8 +106,22 @@ pub enum Island {
 }
 
 impl Island {
-    pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::Currency, Island::Notes, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+    pub const ALL: &'static [Island] = &[
+        Island::Status,
+        Island::Pill,
+        Island::Apps,
+        Island::Memory,
+        Island::Cpu,
+        Island::Disk,
+        Island::Network,
+        Island::Ai,
+        Island::Github,
+        Island::Currency,
+        Island::Notes,
+        Island::ScreenTime,
+        Island::Wallpaper,
+        Island::Tray,
+    ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -154,6 +164,10 @@ pub struct General {
     pub desktop_groups: bool,
     /// Enable the standalone top Notch / Dynamic Island (keeps the taskbar at the bottom).
     pub notch_enabled: bool,
+    /// Laid out as on a Mac: a row along the top with the island in its middle, the apps in a dock.
+    pub mac_layout: bool,
+    /// The notch opens when pointed at, not only when clicked.
+    pub notch_hover: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -187,12 +201,18 @@ pub struct Bar {
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
+    /// How much larger the dock of the Mac layout is than the plain bar.
+    pub dock_size: f32,
+    /// How much of the screen's width the Mac layout's top bar takes, 0.5–1.
+    pub top_width: f32,
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
+    /// Network speeds in bits a second, as providers sell them, rather than bytes.
+    pub net_bits: bool,
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
@@ -228,6 +248,8 @@ pub struct Home {
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
+    /// Words in time with the music; asks lrclib.net for them by title and artist.
+    pub lyrics: bool,
     pub focus_minutes: i64,
 }
 
@@ -255,9 +277,12 @@ pub struct Alerts {
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
-    pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// A word when something is plugged in or pulled out, and about power and connections.
+    pub devices: bool,
+    /// The battery as a ring in the pill, all the time.
+    pub battery_ring: bool,
     pub muted: Vec<String>,
 }
 
@@ -281,8 +306,6 @@ pub struct Feeds {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ai {
-    /// Read what T3 Code knows.
-    pub t3: bool,
     pub codex: bool,
     /// Files and https addresses with numbers of one's own.
     pub sources: Vec<String>,
@@ -292,6 +315,24 @@ pub struct Ai {
     pub warn: bool,
     /// By account. For the others see `usage::seats`.
     pub accounts: BTreeMap<String, Seat>,
+}
+
+impl Config {
+    /// The pill has the top of the screen to itself. With a bar at the top it is there already.
+    pub fn split(&self) -> bool {
+        self.general.mac_layout || self.general.notch_enabled && self.bar.edge == Edge::Bottom
+    }
+    /// The edge an island is at.
+    pub fn edge_of(&self, i: Island) -> Edge {
+        if self.general.mac_layout {
+            return if i == Island::Apps { Edge::Bottom } else { Edge::Top };
+        }
+        if i == Island::Pill && self.split() {
+            Edge::Top
+        } else {
+            self.bar.edge
+        }
+    }
 }
 
 impl Default for General {
@@ -311,6 +352,8 @@ impl Default for General {
             updates: true,
             desktop_groups: true,
             notch_enabled: false,
+            notch_hover: false,
+            mac_layout: false,
         }
     }
 }
@@ -346,6 +389,9 @@ impl Default for Bar {
             labels: true,
             disk: DiskShows::Free,
             pins: None,
+            net_bits: false,
+            dock_size: 1.3,
+            top_width: 1.0,
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
@@ -355,7 +401,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, lyrics: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -370,7 +416,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, shots: true, devices: true, battery_ring: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -386,7 +432,7 @@ impl Default for Feeds {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -520,7 +566,7 @@ mod tests {
     }
     #[test]
     fn a_broken_file_is_kept() {
-        let p = std::env::temp_dir().join(format!("smooth-{}.toml", std::process::id()));
+        let p = std::env::temp_dir().join(format!("zuno-{}.toml", std::process::id()));
         std::fs::write(&p, "[look\ntint = 0.5").unwrap();
         assert_eq!(Config::load(&p), Config::default());
         let copy = p.with_extension("broken.toml");

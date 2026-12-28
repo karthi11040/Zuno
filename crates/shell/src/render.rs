@@ -1,31 +1,30 @@
-//! Draws any view into a file, without touching the screen: `smooth --render home out.png`.
+//! Draws any view into a file, without touching the screen: `zuno --render home out.png`.
 //! Used to look at the interface while working on it, and for the pictures in the docs.
 use crate::state::*;
 use crate::ui::*;
 use crate::{layout, views};
-use smooth_compose::{Bitmap, Gfx, Painter};
-use smooth_core::agents::{Agent, Phase};
-use smooth_core::color::{rgb, Color, Palette};
-use smooth_core::config::{Agents, Config, Island};
-use smooth_core::date::Date;
-use smooth_core::edit::TextBox;
-use smooth_core::feeds::{Sky, Town, Weather};
-use smooth_core::i18n::tr;
-use smooth_core::ics::Event;
-use smooth_core::release::{Note, Release, Version};
-use smooth_core::removal::{Entry, Remove};
-use smooth_core::stash::{Picture, Sort, StashKind};
-use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::tasks::Task;
-use smooth_core::usage::{Plan, Window};
-use smooth_core::{rect, Rect};
-use smooth_platform as os;
-use smooth_platform::image::Pixels;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
+use zuno_compose::{Bitmap, Gfx, Painter};
+use zuno_core::color::{rgb, Color, Palette};
+use zuno_core::config::{Config, Island};
+use zuno_core::date::Date;
+use zuno_core::edit::TextBox;
+use zuno_core::feeds::{Sky, Town, Weather};
+use zuno_core::i18n::tr;
+use zuno_core::ics::Event;
+use zuno_core::release::{Note, Release, Version};
+use zuno_core::removal::{Entry, Remove};
+use zuno_core::stash::{Picture, Sort, StashKind};
+use zuno_core::store::{OwnEvent, Todo};
+use zuno_core::tasks::Task;
+use zuno_core::usage::{Plan, Window};
+use zuno_core::{rect, Rect};
+use zuno_platform as os;
+use zuno_platform::image::Pixels;
 
 /// `what out.png [light] [pl] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`; with an accent the
 /// picture is used as it is, so that several views can be put back into one scene.
@@ -35,7 +34,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
-        smooth_core::i18n::set_polish(has("pl"));
+        zuno_core::i18n::set_polish(has("pl"));
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
@@ -50,9 +49,9 @@ pub fn run(args: &[String]) -> Result<()> {
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));
-                st.notes[0].face = val("face").map(|f| smooth_core::toast::Face { path: f.into(), round: true });
+                st.notes[0].face = val("face").map(|f| zuno_core::toast::Face { path: f.into(), round: true });
                 if let Some(p) = val("cover").and_then(|p| os::image::load(p, 640).ok()) {
-                    let tint = smooth_core::color::accent(&p.rgba());
+                    let tint = zuno_core::color::accent(&p.rgba());
                     st.cover = Some((Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), tint));
                 }
                 st
@@ -83,7 +82,78 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "mac" | "mac-music" | "mac-widgets" | "mac-desktop" => {
+            st.cfg.general.mac_layout = true;
+            st.cfg.general.clock = zuno_core::config::Clock::H12;
+            let day = Date::new(2026, 12, 28);
+            (st.now, st.day) = (day.at(9 * 60 + 17), day);
+            st.code = None;
+            if name == "mac-widgets" {
+                st.cfg.bar.order = Island::ALL.to_vec();
+            }
+            if name == "mac-desktop" {
+                use zuno_core::zones::{add, add_widget, Kind as ZK, ZoneTab};
+                let mut v = vec![];
+                add_widget(&mut v, ZK::Clock, "Clock");
+                v[0].x = 32.0;
+                v[0].y = 66.0;
+                v[0].w = 240.0;
+                v[0].h = 152.0;
+                add(&mut v, "Tools");
+                v[1].x = 32.0;
+                v[1].y = 230.0;
+                v[1].w = 240.0;
+                v[1].h = 236.0;
+                v[1].items = ["Calculator", "Notepad", "Paint", "Terminal"].iter().map(|n| format!("C:\\Apps\\{n}.lnk")).collect();
+                v[1].tabs = vec![ZoneTab { name: "Apps".into(), items: vec!["MSEdge".into()], ..Default::default() }];
+                add_widget(&mut v, ZK::System, "System");
+                v[2].x = 1588.0;
+                v[2].y = 66.0;
+                v[2].w = 300.0;
+                v[2].h = 156.0;
+                add_widget(&mut v, ZK::Calendar, "Calendar");
+                v[3].x = 1588.0;
+                v[3].y = 234.0;
+                v[3].w = 300.0;
+                v[3].h = 264.0;
+                add_widget(&mut v, ZK::Todo, "To Do");
+                v[4].x = 1588.0;
+                v[4].y = 510.0;
+                v[4].w = 300.0;
+                v[4].h = 220.0;
+                st.zones = v;
+            }
+            if name != "mac-music" {
+                st.track = None;
+                st.cover = None;
+            }
+            return Some(vec![]);
+        }
         "home" => What::Home,
+        "notepad" => What::Notepad,
+        "zone" => {
+            let mut v = vec![];
+            zuno_core::zones::add(&mut v, "Desktop Group");
+            v[0].items = ["Browser", "Code editor", "Music player", "Calculator", "Mail"].iter().map(|n| format!("C:\\Apps\\{n}.lnk")).collect();
+            v[0].tabs = vec![zuno_core::zones::ZoneTab { name: "Tools".into(), ..Default::default() }];
+            v[0].h = 230.0;
+            st.zones = v;
+            What::Zone(1)
+        }
+        "zone-clock" | "zone-calendar" | "zone-todo" | "zone-system" | "zone-weather" => {
+            use zuno_core::zones::Kind as ZK;
+            let (kind, title) = match name {
+                "zone-clock" => (ZK::Clock, "Clock"),
+                "zone-calendar" => (ZK::Calendar, "Calendar"),
+                "zone-todo" => (ZK::Todo, "To Do"),
+                "zone-system" => (ZK::System, "System"),
+                _ => (ZK::Weather, "Weather"),
+            };
+            let mut v = vec![];
+            zuno_core::zones::add_widget(&mut v, kind, title);
+            st.zones = v;
+            What::Zone(1)
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -213,14 +283,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
-                    "agent" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Question)]),
-                    "agents" => st.agents = Some(vec![agent("Dark theme for the settings", Phase::Working), agent("Release notes", Phase::Working)]),
                     "code" => {}
                     "volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
-                st.cfg.alerts.agents = Agents::All;
                 if mode != "code" {
                     st.code = None;
                 }
@@ -349,7 +416,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
                 sprites.push(serde_json::json!({ "key": s.key, "at": four(s.r), "file": name }));
             }
             let view = serde_json::json!({
-                "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
+                "file": file(""), "at": four(r), "radius": views::radius(&st, ctx, &what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
                 "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
@@ -370,7 +437,7 @@ fn new_version(newer: bool) -> Update {
     let item = |t: &str| Note::Item(t.into());
     let notes = vec![
         Note::Head("New".into()),
-        item("Smooth updates itself: the pill tells when there is a new version, one click brings it."),
+        item("Zuno updates itself: the pill tells when there is a new version, one click brings it."),
         item("Windows can be moved to another screen by dragging their preview."),
         Note::Head("Better".into()),
         item("Alt+Tab lays windows out wider than tall."),
@@ -381,10 +448,6 @@ fn new_version(newer: bool) -> Update {
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
 }
 
-fn agent(title: &str, phase: Phase) -> Agent {
-    Agent { id: title.into(), title: title.into(), project: "Notes".into(), run: String::new(), phase }
-}
-
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     for i in (1..=14).rev() {
         let g = i as f32 * 1.6;
@@ -392,6 +455,28 @@ fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     }
     p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
     p.stroke(r, radius, 1.0, st.pal.rim);
+}
+
+fn notch_glass(p: &mut Painter, r: Rect, radius: f32, shoulder: f32) {
+    p.fill(r, radius, Color::BLACK);
+    for side in [-1.0f32, 1.0] {
+        let n = shoulder.round() as u32;
+        if n > 0 {
+            let right = side > 0.0;
+            let mut px = Vec::with_capacity((n * n * 4) as usize);
+            let rf = n as f32;
+            for i in 0..n * n {
+                let (x, y) = ((i % n) as f32 + 0.5, (i / n) as f32 + 0.5);
+                let dx = if right { rf - x } else { x };
+                let a = (dx.hypot(rf - y) - rf + 0.5).clamp(0.0, 1.0);
+                px.extend_from_slice(&[0, 0, 0, (a * 255.0).round() as u8]);
+            }
+            let x = if right { r.right() - 0.5 } else { r.x - rf + 0.5 };
+            let b = Bitmap::new(n, n, px);
+            p.image(&b, rect(x, 0.0, rf, rf), 0.0, 1.0);
+        }
+    }
+    p.stroke(r, radius, 1.0, Color::WHITE.alpha(0.08));
 }
 
 /// One view the way the compositor would show it.
@@ -444,6 +529,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
+        None if st.cfg.general.mac_layout => (ctx.w, ctx.h),
         None => (1920.0, 130.0),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
@@ -457,18 +543,45 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
             None => p.fill_gradient(p.area(), 0.0, &[(0.0, rgb(0x3a4a7a)), (1.0, rgb(0xb0688c))], true),
         }
         match list.first() {
+            None if st.cfg.general.mac_layout => {
+                for z in &st.zones {
+                    let zr = rect(z.x, z.y, z.w, z.h);
+                    let zw = What::Zone(z.id);
+                    glass(p, st, zr, views::radius(st, ctx, &zw, zr.h));
+                    view(p, st, ctx, &zw, zr);
+                }
+                let all = layout::islands(st, sh, &mut ctx, None);
+                let bw = layout::top_bar(st, ctx.w);
+                let bar_r = rect(((ctx.w - bw) / 2.0).round(), 0.0, bw, layout::MENU_BAR);
+                glass(p, st, bar_r, views::radius(st, ctx, &What::MenuBar, bar_r.h));
+                view(p, st, ctx, &What::MenuBar, bar_r);
+                for (i, r) in &all {
+                    if *i != Island::Pill {
+                        let what = What::Island(*i);
+                        if *i == Island::Apps {
+                            glass(p, st, *r, views::radius(st, ctx, &what, r.h));
+                        }
+                        view(p, st, ctx, &what, *r);
+                    }
+                }
+                if let Some((_, r)) = all.iter().find(|(i, _)| *i == Island::Pill) {
+                    let what = What::Island(Island::Pill);
+                    notch_glass(p, *r, views::radius(st, ctx, &what, r.h), 12.0);
+                    view(p, st, ctx, &what, *r);
+                }
+            }
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
                 for (i, r) in all {
                     let r = r.offset(0.0, h - ctx.h);
                     let what = What::Island(i);
-                    glass(p, st, r, views::radius(&what, r.h));
+                    glass(p, st, r, views::radius(st, ctx, &what, r.h));
                     view(p, st, ctx, &what, r);
                 }
             }
             Some(x) => {
                 let r = rect(40.0, 40.0, w - 80.0, h - 80.0);
-                glass(p, st, r, views::radius(x, r.h));
+                glass(p, st, r, views::radius(st, ctx, x, r.h));
                 view(p, st, ctx, x, r);
             }
         }
@@ -503,7 +616,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
                 st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
             }
             None => {
-                st.accent = smooth_core::color::accent(&p.rgba()).unwrap_or(st.accent);
+                st.accent = zuno_core::color::accent(&p.rgba()).unwrap_or(st.accent);
                 p.blur(9);
             }
         }
@@ -557,7 +670,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         }
     }
     let cover = Arc::new(Pixels { w: 96, h: 96, bgra: cover });
-    let tint = smooth_core::color::accent(&cover.rgba());
+    let tint = zuno_core::color::accent(&cover.rgba());
     st.cover = Some((cover.clone(), Bitmap::new(96, 96, cover.bgra.clone()), tint));
     st.track = Some(os::media::Track {
         app: "MSEdge".into(),
@@ -583,7 +696,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery };
+    let bt = |n: &str, connected, battery| os::net::Bluetooth { name: n.into(), connected, battery, ..Default::default() };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),
@@ -655,7 +768,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
-    st.found = crate::jobs::Found { t3: Some(2), own: vec![] };
+    st.found = crate::jobs::Found { own: vec![] };
     st.github = (0..200).map(|i| (day.add(i - 199), [0, 2, 1, 3, 4, 0, 1][(i * i) as usize % 7], (i * i) as u32 % 7 * 2)).map(|(d, l, n)| (d, l, if l == 0 { 0 } else { n.max(1) })).collect();
     for d in 0..7 {
         for (i, a) in ids.iter().enumerate().take(5) {

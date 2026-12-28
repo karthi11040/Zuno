@@ -1,5 +1,5 @@
 [package]
-name = "smooth-shell"
+name = "zuno-shell"
 description = "A shell for Windows 11: a floating bar of glass islands and a pill that turns into whatever you need"
 version.workspace = true
 edition.workspace = true
@@ -12,10 +12,10 @@ name = "zuno"
 path = "src/main.rs"
 
 [dependencies]
-smooth-core.workspace = true
-smooth-motion.workspace = true
-smooth-compose.workspace = true
-smooth-platform.workspace = true
+zuno-core.workspace = true
+zuno-motion.workspace = true
+zuno-compose.workspace = true
+zuno-platform.workspace = true
 serde_json.workspace = true
 windows.workspace = true
 windows-core.workspace = true

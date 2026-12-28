@@ -2,15 +2,15 @@
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
 use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
-use smooth_motion::Spring;
-use smooth_shapes::color::Color;
-use smooth_shapes::Rect;
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::UI::Composition::*;
 use windows_numerics::{Vector2, Vector3};
+use zuno_motion::Spring;
+use zuno_shapes::color::Color;
+use zuno_shapes::Rect;
 
 /// How far something is from its place, and how large.
 #[derive(Clone, Copy, Debug, PartialEq)]

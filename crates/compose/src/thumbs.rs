@@ -1,5 +1,4 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
-use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -7,6 +6,7 @@ use windows::Win32::Graphics::DirectComposition::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::System::LibraryLoader::*;
 use windows_numerics::Matrix3x2;
+use zuno_shapes::{rect, Rect};
 
 type Shared = unsafe extern "system" fn(HWND, HWND, u32, *const DWM_THUMBNAIL_PROPERTIES, *mut c_void, *mut *mut c_void, *mut isize) -> HRESULT;
 
@@ -113,7 +113,8 @@ impl Thumbs {
         unsafe {
             let plain = DwmRegisterThumbnail(win, source).ok()?;
             let size = DwmQueryThumbnailSourceSize(plain).unwrap_or_default();
-            if size.cx <= 0 || size.cy <= 0 {
+            // A minimized window may offer only its title strip: the icon underneath says more.
+            if size.cx <= 0 || size.cy < 60 {
                 let _ = DwmUnregisterThumbnail(plain);
                 return None;
             }

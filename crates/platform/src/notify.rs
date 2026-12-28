@@ -1,7 +1,6 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::toast::{face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::Path;
@@ -10,6 +9,7 @@ use std::time::Duration;
 use windows::core::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
+use zuno_core::toast::{face, lines, link, Face};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
