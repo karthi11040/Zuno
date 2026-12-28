@@ -3,914 +3,903 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Zuno — 3D Spatial Glass Shell for Windows 11</title>
-  <meta name="description" content="Zuno is a blazing-fast native Rust shell for Windows 11 with a curved Dynamic Notch, auto-aligned widgets, synced lyrics, floating dock, desktop widgets, and desktop groups.">
+  <title>Zuno — Native shell for Windows 11</title>
+  <meta name="description" content="Zuno replaces the Windows 11 taskbar, Start menu, Alt+Tab, and quick settings with one native Rust binary featuring a top menu bar, Notch, auto-aligned widgets, synced lyrics, dock, and desktop groups.">
   <link rel="icon" type="image/png" href="images/zuno-logo.png">
   <style>
     :root {
-      --bg: #05060b;
-      --bg-2: #0a0d18;
-      --glass: rgba(14, 18, 34, 0.58);
-      --glass-strong: rgba(18, 22, 42, 0.78);
-      --line: rgba(255, 255, 255, 0.11);
-      --line-bright: rgba(125, 211, 252, 0.38);
-      --text: #f8fafc;
-      --dim: rgba(226, 232, 240, 0.72);
-      --faint: rgba(148, 163, 184, 0.65);
-      --cyan: #38bdf8;
-      --indigo: #6366f1;
-      --violet: #a855f7;
-      --pink: #f472b6;
-      --green: #4ade80;
-      --amber: #facc15;
-      --max: 1220px;
+      --bg-deep: #07080d;
+      --bg: #0b0d14;
+      --card: #11141c;
+      --raised: #1a1e28;
+      --line: rgba(238, 240, 245, 0.08);
+      --line-strong: rgba(238, 240, 245, 0.16);
+      --text: #eef0f5;
+      --text-2: #a3a9b8;
+      --text-3: #7a8296;
+      --accent: #7aa2f7;
+      --good: #4cc38a;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --max: 1184px;
+      --mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      font-family: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
       background: var(--bg);
       color: var(--text);
-      overflow-x: hidden;
-      min-height: 100vh;
+    }
+
+    body {
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      font-size: 15px;
       line-height: 1.5;
+      background: var(--bg);
+      color: var(--text);
       -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
     }
 
-    /* Fullscreen 3D canvas backdrop */
-    #space {
-      position: fixed;
-      inset: 0;
-      width: 100%;
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .container {
+      width: min(100% - 48px, var(--max));
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 60px;
+      background: rgba(11, 13, 20, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .header-inner {
       height: 100%;
-      z-index: 0;
-      pointer-events: none;
-    }
-
-    /* Ambient aurora orbs */
-    .orb {
-      position: fixed;
-      border-radius: 50%;
-      filter: blur(110px);
-      opacity: 0.35;
-      pointer-events: none;
-      z-index: 0;
-      animation: drift 16s ease-in-out infinite alternate;
-    }
-    .orb-1 { width: 520px; height: 520px; background: var(--indigo); top: -140px; left: -120px; }
-    .orb-2 { width: 460px; height: 460px; background: var(--cyan); top: 28%; right: -140px; animation-delay: -5s; opacity: 0.24; }
-    .orb-3 { width: 560px; height: 560px; background: var(--violet); bottom: -200px; left: 26%; animation-delay: -10s; opacity: 0.22; }
-    @keyframes drift {
-      from { transform: translate3d(0, 0, 0) scale(1); }
-      to   { transform: translate3d(60px, 40px, 0) scale(1.14); }
-    }
-
-    /* Floating macOS-inspired top glass bar */
-    .topbar {
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(calc(100% - 28px), 1080px);
-      height: 52px;
-      padding: 0 10px 0 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-radius: 999px;
-      background: rgba(10, 13, 26, 0.68);
-      border: 1px solid var(--line);
-      backdrop-filter: blur(22px) saturate(160%);
-      -webkit-backdrop-filter: blur(22px) saturate(160%);
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      z-index: 100;
+      gap: 24px;
     }
+
     .brand {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       gap: 10px;
-      font-weight: 700;
-      font-size: 0.98rem;
-      color: var(--text);
-      text-decoration: none;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
+
     .brand img {
-      width: 28px;
-      height: 28px;
-      border-radius: 8px;
-      box-shadow: 0 0 18px rgba(99, 102, 241, 0.55);
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
     }
-    .nav-links {
+
+    .nav {
       display: flex;
       align-items: center;
-      gap: 20px;
-      font-size: 0.88rem;
-      color: var(--dim);
+      gap: 24px;
+      font-size: 14px;
+      color: var(--text-2);
     }
-    .nav-links a {
-      text-decoration: none;
-      color: inherit;
-      transition: color 0.18s;
+
+    .nav a {
+      transition: color 140ms var(--ease);
     }
-    .nav-links a:hover { color: #fff; }
-    .nav-btn {
+
+    .nav a:hover {
+      color: var(--text);
+    }
+
+    .btn-sm {
+      height: 36px;
+      padding: 0 16px;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
-      padding: 8px 16px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--indigo), var(--cyan));
-      color: #fff !important;
-      font-weight: 600;
-      font-size: 0.84rem;
-      text-decoration: none;
-      box-shadow: 0 6px 22px rgba(56, 189, 248, 0.35);
-      transition: transform 0.18s ease, box-shadow 0.18s ease;
-    }
-    .nav-btn:hover {
-      transform: translateY(-1px) scale(1.03);
-      box-shadow: 0 10px 28px rgba(56, 189, 248, 0.5);
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      background: var(--text);
+      color: var(--bg) !important;
+      transition: opacity 140ms var(--ease), transform 140ms var(--ease);
     }
 
-    main { position: relative; z-index: 2; }
-    .container { width: min(100% - 32px, var(--max)); margin: 0 auto; }
+    .btn-sm:hover { opacity: 0.9; }
+    .btn-sm:active { transform: scale(0.98); }
 
-    /* Hero section */
+    /* Hero */
     .hero {
-      padding: 122px 0 60px;
-      text-align: center;
-      perspective: 1400px;
+      padding: 96px 0 0;
     }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 15px;
-      border-radius: 999px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: #bae6fd;
-      background: rgba(56, 189, 248, 0.11);
-      border: 1px solid rgba(56, 189, 248, 0.32);
-      margin-bottom: 22px;
-      box-shadow: 0 0 30px rgba(56, 189, 248, 0.16);
-    }
-    .pulse {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 12px var(--green);
-      animation: pulse 2s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); opacity: 1; }
-      50% { transform: scale(1.45); opacity: 0.65; }
+
+    .hero-top {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr);
+      gap: 48px;
+      align-items: end;
+      margin-bottom: 48px;
     }
 
     .hero h1 {
-      font-size: clamp(2.8rem, 7vw, 5.4rem);
-      font-weight: 800;
-      letter-spacing: -0.045em;
-      line-height: 0.98;
-      margin-bottom: 20px;
-    }
-    .hero-grad {
-      background: linear-gradient(120deg, #ffffff 0%, #bae6fd 34%, #c4b5fd 68%, #f472b6 100%);
-      background-size: 220% auto;
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-      animation: sheen 7s linear infinite;
-    }
-    @keyframes sheen {
-      0% { background-position: 0% center; }
-      100% { background-position: 220% center; }
-    }
-    .hero-desc {
-      max-width: 680px;
-      margin: 0 auto 30px;
-      font-size: clamp(1rem, 1.9vw, 1.2rem);
-      color: var(--dim);
-    }
-    .hero-cta {
-      display: flex;
-      justify-content: center;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin-bottom: 52px;
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 14px 26px;
-      border-radius: 16px;
-      font-weight: 600;
-      font-size: 0.98rem;
-      text-decoration: none;
-      border: 1px solid var(--line);
-      transition: transform 0.2s cubic-bezier(.22, 1, .36, 1), box-shadow 0.2s ease, background 0.2s ease;
-    }
-    .btn:hover { transform: translateY(-3px) scale(1.02); }
-    .btn-primary {
-      color: #fff;
-      background: linear-gradient(135deg, var(--indigo), var(--violet), var(--cyan));
-      background-size: 200% 200%;
-      border-color: transparent;
-      box-shadow: 0 14px 36px rgba(99, 102, 241, 0.42);
-      animation: btnFlow 5s ease infinite;
-    }
-    @keyframes btnFlow {
-      0%, 100% { background-position: 0% 50%; }
-      50% { background-position: 100% 50%; }
-    }
-    .btn-ghost {
-      color: var(--text);
-      background: rgba(255, 255, 255, 0.05);
-      backdrop-filter: blur(12px);
-    }
-    .btn-ghost:hover {
-      background: rgba(255, 255, 255, 0.11);
-      border-color: var(--line-bright);
-    }
-
-    /* 3D Hero Stage */
-    .stage-wrap {
-      perspective: 1500px;
-      max-width: 1060px;
-      margin: 0 auto;
-    }
-    .stage-3d {
-      position: relative;
-      transform-style: preserve-3d;
-      transition: transform 0.14s ease-out;
-      will-change: transform;
-    }
-    .stage-screen {
-      border-radius: 22px;
-      overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: #090b12;
-      box-shadow:
-        0 40px 100px rgba(0, 0, 0, 0.72),
-        0 0 0 1px rgba(125, 211, 252, 0.14),
-        0 0 80px rgba(99, 102, 241, 0.25);
-      transform: translateZ(0px);
-    }
-    .stage-screen img {
-      display: block;
-      width: 100%;
-      height: auto;
-      cursor: zoom-in;
-    }
-    .stage-glare {
-      position: absolute;
-      inset: 0;
-      border-radius: 22px;
-      pointer-events: none;
-      background: radial-gradient(500px circle at 50% 0%, rgba(255, 255, 255, 0.14), transparent 55%);
-      mix-blend-mode: screen;
-      transform: translateZ(2px);
-    }
-
-    /* Floating 3D satellite chips */
-    .float-chip {
-      position: absolute;
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      padding: 10px 15px;
-      border-radius: 14px;
-      background: rgba(11, 15, 30, 0.84);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      backdrop-filter: blur(18px);
-      box-shadow: 0 22px 46px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: var(--text);
-      white-space: nowrap;
-      pointer-events: none;
-    }
-    .chip-tl { top: -22px; left: 26px; transform: translateZ(65px); animation: bob 5.2s ease-in-out infinite; }
-    .chip-tr { top: -18px; right: 26px; transform: translateZ(80px); animation: bob 6.1s ease-in-out infinite -1.5s; }
-    .chip-bl { bottom: -20px; left: 38px; transform: translateZ(72px); animation: bob 5.7s ease-in-out infinite -2.5s; }
-    .chip-br { bottom: -22px; right: 34px; transform: translateZ(58px); animation: bob 4.9s ease-in-out infinite -0.8s; }
-    .chip-dot { width: 9px; height: 9px; border-radius: 50%; }
-    @keyframes bob {
-      0%, 100% { margin-top: 0px; }
-      50% { margin-top: -10px; }
-    }
-
-    /* Interactive 3D Dynamic Notch simulator */
-    .notch-lab {
-      margin: 86px auto 0;
-      text-align: center;
-      perspective: 1200px;
-    }
-    .notch-shell {
-      display: inline-flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 18px;
-      padding: 28px 28px 26px;
-      border-radius: 26px;
-      width: min(100%, 820px);
-      background: linear-gradient(180deg, rgba(19, 24, 46, 0.7), rgba(9, 12, 24, 0.82));
-      border: 1px solid var(--line);
-      box-shadow: 0 30px 70px rgba(0, 0, 0, 0.52);
-    }
-    .notch-demo {
-      min-width: 248px;
-      height: 52px;
-      padding: 0 20px;
-      border-radius: 0 0 24px 24px;
-      background: #020305;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-top: none;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.85), 0 0 40px rgba(99, 102, 241, 0.25);
-      transition: all 0.45s cubic-bezier(.22, 1, .36, 1);
-      transform-style: preserve-3d;
-    }
-    .notch-demo.mode-music { min-width: min(100%, 540px); height: 68px; border-radius: 22px; }
-    .notch-demo.mode-widgets { min-width: min(100%, 620px); height: 54px; border-radius: 18px; }
-    .notch-sun {
-      width: 18px; height: 18px; border-radius: 50%;
-      background: radial-gradient(circle at 35% 35%, #fde047, #f59e0b);
-      box-shadow: 0 0 14px #f59e0b;
-    }
-    .notch-ring {
-      width: 26px; height: 26px; border-radius: 50%;
-      border: 2.5px solid var(--green);
-      display: grid; place-items: center;
-      font-size: 0.62rem; font-weight: 700; color: #fff;
-    }
-    .eq {
-      display: inline-flex; align-items: flex-end; gap: 2.5px; height: 18px;
-    }
-    .eq span {
-      width: 3px; border-radius: 3px; background: linear-gradient(180deg, var(--cyan), var(--pink));
-      animation: eq 0.9s ease-in-out infinite alternate;
-    }
-    .eq span:nth-child(2) { animation-delay: -0.3s; }
-    .eq span:nth-child(3) { animation-delay: -0.6s; }
-    .eq span:nth-child(4) { animation-delay: -0.2s; }
-    @keyframes eq {
-      from { height: 4px; }
-      to   { height: 18px; }
-    }
-    .notch-tabs {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      justify-content: center;
-    }
-    .tab-btn {
-      padding: 8px 16px;
-      border-radius: 999px;
-      border: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--dim);
-      font-weight: 600;
-      font-size: 0.84rem;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-    .tab-btn:hover { color: #fff; border-color: var(--line-bright); }
-    .tab-btn.active {
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.85), rgba(56, 189, 248, 0.85));
-      color: #fff;
-      border-color: transparent;
-      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.3);
-    }
-
-    /* Infinite scrolling marquee */
-    .marquee {
-      margin: 72px 0 0;
-      overflow: hidden;
-      border-top: 1px solid rgba(255, 255, 255, 0.07);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-      background: rgba(255, 255, 255, 0.02);
-      padding: 15px 0;
-    }
-    .marquee-track {
-      display: flex;
-      width: max-content;
-      gap: 34px;
-      animation: scrollX 32s linear infinite;
-      font-size: 0.9rem;
-      font-weight: 600;
-      color: var(--dim);
-      letter-spacing: 0.02em;
-    }
-    .marquee-track span::before {
-      content: "✦";
-      color: var(--cyan);
-      margin-right: 12px;
-    }
-    @keyframes scrollX {
-      from { transform: translateX(0); }
-      to   { transform: translateX(-50%); }
-    }
-
-    /* Section Headings */
-    section.block { padding: 88px 0 0; }
-    .sec-head {
-      text-align: center;
-      margin-bottom: 38px;
-    }
-    .sec-head .tag {
-      font-size: 0.78rem;
-      font-weight: 700;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
-      color: var(--cyan);
-      margin-bottom: 10px;
-      display: block;
-    }
-    .sec-head h2 {
-      font-size: clamp(1.9rem, 3.6vw, 2.8rem);
-      font-weight: 800;
+      font-size: clamp(36px, 5.2vw, 60px);
+      font-weight: 500;
+      line-height: 1.04;
       letter-spacing: -0.03em;
-      margin-bottom: 10px;
-    }
-    .sec-head p {
-      max-width: 640px;
-      margin: 0 auto;
-      color: var(--dim);
+      color: var(--text);
+      max-width: 14ch;
     }
 
-    /* 3D Tilt Cards */
-    .grid { display: grid; gap: 18px; }
-    .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .hero-side {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      padding-bottom: 4px;
+    }
 
-    .tilt-card {
-      position: relative;
-      border-radius: 20px;
-      background: var(--glass);
+    .hero-sub {
+      font-size: 17px;
+      line-height: 1.55;
+      color: var(--text-2);
+      max-width: 44ch;
+    }
+
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .btn {
+      height: 44px;
+      padding: 0 20px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 500;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-primary {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    .btn-primary:hover { opacity: 0.92; }
+
+    .btn-secondary {
+      background: var(--raised);
+      color: var(--text);
       border: 1px solid var(--line);
-      backdrop-filter: blur(16px);
-      -webkit-backdrop-filter: blur(16px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--line-strong);
+    }
+
+    .hero-meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-3);
+    }
+
+    .hero-frame {
+      border-radius: 16px;
       overflow: hidden;
-      transform-style: preserve-3d;
-      transition: transform 0.18s ease-out, border-color 0.2s ease, box-shadow 0.25s ease;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.42);
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
     }
-    .tilt-card:hover {
-      border-color: var(--line-bright);
-      box-shadow: 0 28px 64px rgba(0, 0, 0, 0.58), 0 0 36px rgba(56, 189, 248, 0.16);
-    }
-    .tilt-card::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      pointer-events: none;
-      background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.14), transparent 55%);
-      opacity: 0;
-      transition: opacity 0.2s ease;
-    }
-    .tilt-card:hover::after { opacity: 1; }
 
-    .feat-body { padding: 24px; }
-    .feat-icon {
-      width: 44px; height: 44px;
-      border-radius: 13px;
-      display: grid; place-items: center;
-      font-size: 1.3rem;
-      margin-bottom: 14px;
-      background: linear-gradient(135deg, rgba(99, 102, 241, 0.26), rgba(56, 189, 248, 0.22));
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      transform: translateZ(18px);
-    }
-    .feat-body h3 { font-size: 1.08rem; font-weight: 700; margin-bottom: 6px; }
-    .feat-body p { font-size: 0.9rem; color: var(--dim); }
-
-    .shot-cap {
-      padding: 11px 14px;
-      font-size: 0.84rem;
-      font-weight: 600;
-      letter-spacing: 0.01em;
-      text-align: center;
-      border-bottom: 1px solid var(--line);
-      background: rgba(255, 255, 255, 0.03);
-    }
-    .tilt-card img {
-      display: block;
+    .hero-frame img {
       width: 100%;
-      height: auto;
       cursor: zoom-in;
     }
 
-    /* 3D Rotating Desktop Widgets Showcase Carousel */
-    .carousel-box {
-      position: relative;
-      height: 360px;
-      perspective: 1400px;
+    /* Sections */
+    section.block {
+      padding: 88px 0 0;
+    }
+
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 24px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .sec-head h2 {
+      font-size: clamp(24px, 3vw, 30px);
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+
+    .sec-head p {
+      font-size: 14px;
+      color: var(--text-2);
+      max-width: 48ch;
+      text-align: right;
+    }
+
+    /* Notch interactive preview */
+    .notch-panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .notch-stage {
+      background: var(--bg-deep);
+      min-height: 112px;
+      padding: 0 24px 28px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .notch-pill {
+      background: #020305;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-top: none;
+      border-radius: 0 0 18px 18px;
+      padding: 12px 20px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+      gap: 16px;
+      color: var(--text);
+      font-size: 13px;
+      transition: transform 200ms var(--ease), opacity 180ms var(--ease);
+    }
+
+    .notch-pill.wide {
+      padding: 14px 20px;
+      max-width: 100%;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .notch-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--good);
+      flex-shrink: 0;
+    }
+
+    .notch-ring {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid var(--good);
       display: grid;
       place-items: center;
-      margin-top: 16px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text);
     }
-    .ring-3d {
-      position: relative;
-      width: 260px;
-      height: 240px;
-      transform-style: preserve-3d;
-      transition: transform 0.85s cubic-bezier(.22, 1, .36, 1);
+
+    .lyric-line {
+      border-left: 2px solid var(--accent);
+      padding-left: 8px;
+      color: var(--text);
+      font-size: 13px;
     }
-    .ring-face {
-      position: absolute;
-      inset: 0;
-      border-radius: 18px;
-      overflow: hidden;
-      background: rgba(12, 16, 30, 0.92);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72), 0 0 24px rgba(99, 102, 241, 0.18);
+
+    .notch-bar {
+      padding: 16px 20px;
       display: flex;
-      flex-direction: column;
-      backface-visibility: visible;
-    }
-    .ring-face .shot-cap { font-size: 0.8rem; padding: 8px 10px; }
-    .ring-face img { width: 100%; height: 100%; object-fit: cover; cursor: zoom-in; }
-    .carousel-controls {
-      display: flex;
-      justify-content: center;
-      gap: 10px;
-      margin-top: 12px;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
       flex-wrap: wrap;
     }
 
-    /* Stats deck */
-    .stat-card {
-      padding: 26px 20px;
-      text-align: center;
-    }
-    .stat-num {
-      font-size: clamp(2rem, 3.8vw, 2.8rem);
-      font-weight: 800;
-      letter-spacing: -0.04em;
-      background: linear-gradient(135deg, #fff, var(--cyan));
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      background-clip: text;
-    }
-    .stat-lbl {
-      margin-top: 6px;
-      font-size: 0.86rem;
-      color: var(--dim);
-    }
-
-    pre.cli {
-      background: rgba(3, 5, 12, 0.8);
+    .tabs {
+      display: inline-flex;
+      padding: 4px;
+      gap: 4px;
+      background: var(--bg-deep);
       border: 1px solid var(--line);
-      border-radius: 18px;
-      padding: 22px;
-      overflow-x: auto;
-      font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-      font-size: 0.87rem;
-      color: #bae6fd;
-      line-height: 1.75;
+      border-radius: 10px;
     }
 
-    /* Scroll reveal in 3D */
-    .reveal {
-      opacity: 0;
-      transform: translateY(34px) rotateX(10deg);
-      transition: opacity 0.7s ease, transform 0.75s cubic-bezier(.22, 1, .36, 1);
-      transform-origin: center top;
+    .tab {
+      height: 32px;
+      padding: 0 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-2);
+      transition: background 140ms var(--ease), color 140ms var(--ease);
     }
-    .reveal.in {
-      opacity: 1;
-      transform: translateY(0) rotateX(0deg);
+
+    .tab:hover { color: var(--text); }
+    .tab.active {
+      background: var(--raised);
+      color: var(--text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    .notch-note {
+      font-size: 13px;
+      color: var(--text-3);
+    }
+
+    /* Feature list */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .feature {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feature-icon {
+      width: 18px;
+      height: 18px;
+      color: var(--text-2);
+      margin-bottom: 4px;
+    }
+
+    .feature h3 {
+      font-size: 15px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .feature p {
+      font-size: 14px;
+      color: var(--text-2);
+      line-height: 1.5;
+    }
+
+    /* Galleries */
+    .stack {
+      display: grid;
+      gap: 16px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .shot {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      transition: border-color 140ms var(--ease);
+    }
+
+    .shot:hover {
+      border-color: var(--line-strong);
+    }
+
+    .shot-head {
+      padding: 12px 16px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-2);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .shot-head span.meta {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-3);
+      font-weight: 400;
+    }
+
+    .shot-media {
+      background: var(--bg-deep);
+    }
+
+    .shot-media img {
+      width: 100%;
+      cursor: zoom-in;
+    }
+
+    .dock-frame {
+      max-width: 780px;
+      margin: 0 auto;
+    }
+
+    /* Specs & CLI */
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+
+    .stat {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .stat-label {
+      font-size: 13px;
+      color: var(--text-2);
+      margin-bottom: 8px;
+    }
+
+    .stat-value {
+      font-size: 28px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      line-height: 1;
+      color: var(--text);
+      margin-bottom: 8px;
+    }
+
+    .stat-ref {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text-3);
+    }
+
+    .cli-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .panel h3 {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+
+    pre {
+      font-family: var(--mono);
+      font-size: 13px;
+      line-height: 1.75;
+      color: var(--text-2);
+      overflow-x: auto;
+    }
+
+    .shortcuts {
+      display: grid;
+      gap: 8px;
+    }
+
+    .sc-row {
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 12px;
+      border-radius: 8px;
+      background: var(--bg-deep);
+      border: 1px solid var(--line);
+      font-size: 13px;
+    }
+
+    .sc-row span {
+      color: var(--text-2);
+    }
+
+    kbd {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--text);
+      background: var(--raised);
+      border: 1px solid var(--line-strong);
+      border-radius: 4px;
+      padding: 2px 6px;
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 96px;
+      padding: 32px 0 48px;
+      border-top: 1px solid var(--line);
+      font-size: 13px;
+      color: var(--text-3);
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    footer a {
+      color: var(--text-2);
+      transition: color 140ms var(--ease);
+    }
+
+    footer a:hover {
+      color: var(--text);
     }
 
     /* Lightbox */
     .lightbox {
       position: fixed;
       inset: 0;
-      z-index: 200;
+      z-index: 100;
       display: none;
       align-items: center;
       justify-content: center;
-      padding: 28px;
-      background: rgba(3, 4, 10, 0.86);
-      backdrop-filter: blur(18px);
+      padding: 24px;
+      background: rgba(7, 8, 13, 0.9);
       cursor: zoom-out;
     }
-    .lightbox.open { display: flex; }
-    .lightbox img {
-      max-width: min(94vw, 1300px);
-      max-height: 88vh;
-      border-radius: 18px;
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow: 0 36px 90px rgba(0, 0, 0, 0.85);
-      animation: popIn 0.24s cubic-bezier(.22, 1, .36, 1);
-    }
-    @keyframes popIn {
-      from { transform: scale(0.92) translateY(12px); opacity: 0; }
-      to   { transform: scale(1) translateY(0); opacity: 1; }
+
+    .lightbox.open {
+      display: flex;
     }
 
-    footer {
-      position: relative;
-      z-index: 2;
-      margin-top: 96px;
-      padding: 36px 0 48px;
-      border-top: 1px solid var(--line);
-      text-align: center;
-      font-size: 0.88rem;
-      color: var(--faint);
+    .lightbox img {
+      max-width: min(94vw, 1320px);
+      max-height: 90vh;
+      border-radius: 12px;
+      border: 1px solid var(--line-strong);
     }
-    footer a {
-      color: #bae6fd;
-      text-decoration: underline;
-      text-underline-offset: 3px;
+
+    /* Single subtle load entrance */
+    @keyframes enter {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .enter {
+      animation: enter 380ms var(--ease) both;
     }
 
     @media (max-width: 960px) {
-      .cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .float-chip { display: none; }
+      .hero-top { grid-template-columns: 1fr; gap: 24px; }
+      .sec-head { flex-direction: column; gap: 8px; }
+      .sec-head p { text-align: left; }
+      .features-grid, .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-4, .stats-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cli-grid { grid-template-columns: 1fr; }
     }
+
     @media (max-width: 640px) {
-      .nav-links a:not(.nav-btn) { display: none; }
-      .cols-2, .cols-3, .cols-4 { grid-template-columns: 1fr; }
-      .hero { padding-top: 102px; }
-      .carousel-box { height: 290px; }
-      .ring-3d { width: 210px; height: 195px; }
+      .container { width: calc(100% - 32px); }
+      .nav a:not(.btn-sm) { display: none; }
+      .hero { padding-top: 56px; }
+      .features-grid, .grid-2, .grid-3, .grid-4, .stats-row { grid-template-columns: 1fr; }
+      .notch-bar { flex-direction: column; align-items: flex-start; }
     }
+
     @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation: none !important; transition: none !important; }
-      .reveal { opacity: 1; transform: none; }
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
     }
   </style>
 </head>
 <body>
-  <canvas id="space" aria-hidden="true"></canvas>
-  <div class="orb orb-1" aria-hidden="true"></div>
-  <div class="orb orb-2" aria-hidden="true"></div>
-  <div class="orb orb-3" aria-hidden="true"></div>
-
-  <nav class="topbar">
-    <a class="brand" href="#">
-      <img src="images/zuno-logo.png" alt="Zuno">
-      <span>Zuno</span>
-    </a>
-    <div class="nav-links">
-      <a href="#notch">Notch Lab</a>
-      <a href="#features">Features</a>
-      <a href="#widgets">Widgets</a>
-      <a href="#desktop">3D Orbit</a>
-      <a href="#settings">Settings</a>
-      <a class="nav-btn" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">Download v1.0.0</a>
+  <header class="header">
+    <div class="container header-inner">
+      <a class="brand" href="#">
+        <img src="images/zuno-logo.png" alt="Zuno">
+        <span>Zuno</span>
+      </a>
+      <nav class="nav" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#widgets">Widgets</a>
+        <a href="#desktop">Desktop</a>
+        <a href="#settings">Settings</a>
+        <a href="#usage">Usage</a>
+        <a class="btn-sm" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">Download</a>
+      </nav>
     </div>
-  </nav>
+  </header>
 
-  <main>
-    <!-- Hero -->
-    <section class="hero container">
-      <div class="eyebrow"><span class="pulse"></span> Zuno v1.0.0 · Native Rust Shell for Windows 11</div>
-      <h1><span class="hero-grad">Windows 11,<br>reimagined in glass.</span></h1>
-      <p class="hero-desc">
-        A frosted top menu bar, curved Dynamic Notch, instant synced lyrics, auto-aligned widgets,
-        smart Bluetooth &amp; Wi-Fi, floating dock, and desktop groups — in a single 4.13 MB native binary.
-      </p>
-      <div class="hero-cta">
-        <a class="btn btn-primary" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">
-          ⬇ Download zuno.exe
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/karthi11040/Zuno/releases/tag/v1.0.0">
-          Release Notes
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/karthi11040/Zuno">
-          View Source on GitHub
-        </a>
-      </div>
-
-      <div class="stage-wrap">
-        <div class="stage-3d" id="heroStage">
-          <div class="float-chip chip-tl"><span class="chip-dot" style="background: var(--cyan);"></span> Dynamic Notch + Auto-Aligned Widgets</div>
-          <div class="float-chip chip-tr"><span class="chip-dot" style="background: var(--green);"></span> 4.13 MB Native Rust Binary</div>
-          <div class="float-chip chip-bl"><span class="chip-dot" style="background: var(--pink);"></span> Live Synced Lyrics · lrclib.net</div>
-          <div class="float-chip chip-br"><span class="chip-dot" style="background: var(--amber);"></span> ~24–31 MB Idle RAM</div>
-          <div class="stage-screen">
-            <img src="images/mac-desktop.png" alt="Zuno Desktop Showcase" class="zoomable">
+  <main class="container">
+    <section class="hero enter">
+      <div class="hero-top">
+        <h1>A native shell for Windows 11</h1>
+        <div class="hero-side">
+          <p class="hero-sub">
+            Replaces the taskbar, Start menu, Alt+Tab, and quick settings with a frosted top menu bar, curved Notch, auto-aligned widgets, synced lyrics, dock, and desktop groups
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">Download zuno.exe</a>
+            <a class="btn btn-secondary" href="https://github.com/karthi11040/Zuno">Source on GitHub</a>
           </div>
-          <div class="stage-glare" id="heroGlare"></div>
+          <p class="hero-meta">v1.0.0 · 4.13 MB standalone binary · Windows 11 x64 · GPL-3.0</p>
         </div>
       </div>
+      <div class="hero-frame">
+        <img src="images/mac-desktop.png" alt="Zuno desktop with top menu bar, Notch, auto-aligned widgets, bottom dock, Clock, Calendar, System, Weather, Sticky Notes, and Desktop Group" class="zoomable">
+      </div>
+    </section>
 
-      <!-- Interactive 3D Dynamic Notch Lab -->
-      <div class="notch-lab" id="notch">
-        <div class="notch-shell reveal">
-          <div style="font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.14em; color: var(--cyan); font-weight: 700;">Interactive Dynamic Notch Preview</div>
-          <div class="notch-demo" id="notchDemo">
-            <span class="notch-sun"></span>
-            <span style="font-weight: 600; font-size: 0.92rem;">Good morning, Karthi</span>
+    <section class="block" id="notch">
+      <div class="sec-head">
+        <h2>Notch states</h2>
+        <p>Select a mode to preview how the curved top Notch switches between rest, playback, and bar telemetry</p>
+      </div>
+      <div class="notch-panel">
+        <div class="notch-stage">
+          <div class="notch-pill" id="notchPill">
+            <span class="notch-dot" aria-hidden="true"></span>
+            <span>Good morning, Karthi</span>
             <span class="notch-ring">100</span>
           </div>
-          <div class="notch-tabs">
-            <button class="tab-btn active" data-mode="idle">Greeting &amp; Battery</button>
-            <button class="tab-btn" data-mode="music">Music &amp; Synced Lyrics</button>
-            <button class="tab-btn" data-mode="widgets">Auto-Aligned Widgets</button>
+        </div>
+        <div class="notch-bar">
+          <div class="tabs" role="tablist" aria-label="Notch state">
+            <button class="tab active" role="tab" aria-selected="true" data-mode="idle">Idle</button>
+            <button class="tab" role="tab" aria-selected="false" data-mode="music">Music &amp; lyrics</button>
+            <button class="tab" role="tab" aria-selected="false" data-mode="widgets">Widgets</button>
           </div>
+          <p class="notch-note" id="notchNote">At rest: greeting, camera or mic indicator, and battery ring</p>
         </div>
       </div>
     </section>
 
-    <!-- Infinite Feature Ticker -->
-    <div class="marquee" aria-hidden="true">
-      <div class="marquee-track">
-        <span>MacBook-Style Top Bar</span>
-        <span>Curved Dynamic Notch</span>
-        <span>Synced Song Lyrics</span>
-        <span>Auto-Aligned Widgets</span>
-        <span>Bluetooth Connect &amp; Device Icons</span>
-        <span>Wi-Fi Refresh &amp; Disconnect</span>
-        <span>Battery Bolt &amp; Low Warning</span>
-        <span>Instant Wallpaper Color Sync</span>
-        <span>6 Clock Themes · 4 Calendar Styles</span>
-        <span>Studio Photo Frames</span>
-        <span>Instant Alt+Tab Close</span>
-        <span>MacBook-Style Top Bar</span>
-        <span>Curved Dynamic Notch</span>
-        <span>Synced Song Lyrics</span>
-        <span>Auto-Aligned Widgets</span>
-        <span>Bluetooth Connect &amp; Device Icons</span>
-        <span>Wi-Fi Refresh &amp; Disconnect</span>
-        <span>Battery Bolt &amp; Low Warning</span>
-        <span>Instant Wallpaper Color Sync</span>
-        <span>6 Clock Themes · 4 Calendar Styles</span>
-        <span>Studio Photo Frames</span>
-        <span>Instant Alt+Tab Close</span>
+    <section class="block" id="features">
+      <div class="sec-head">
+        <h2>What it replaces and adds</h2>
+        <p>Drawn directly by the Windows compositor in Rust with no browser engine and no background service</p>
       </div>
-    </div>
-
-    <!-- Highlights -->
-    <section class="block container" id="features">
-      <div class="sec-head reveal">
-        <span class="tag">Engineered in Rust</span>
-        <h2>Built for speed, depth, and daily flow</h2>
-        <p>Driven by the Windows compositor at display refresh rate. Zero Electron, zero telemetry, zero bloat.</p>
-      </div>
-      <div class="grid cols-3">
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">🏝️</div><h3>Dynamic Notch &amp; Auto-Align</h3><p>Curved black Notch with sunrise greeting, battery ring, live media controls, and widgets that reflow around the active app menu instantaneously.</p></div></div>
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">🎵</div><h3>Fast Synced Lyrics</h3><p>Direct <code>/api/get</code> lookup from <code>lrclib.net</code> (~18× smaller), multi-timestamp LRC parsing, tight 0.35s sync, and smooth multi-line wrapping.</p></div></div>
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">🎧</div><h3>Smart Bluetooth &amp; Wi-Fi</h3><p>Click paired devices to connect, dedicated Disconnect &amp; Refresh buttons, and live top-bar icons for Earbuds, Speakers, and Headphones.</p></div></div>
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">⚡</div><h3>Battery &amp; Wallpaper Sync</h3><p>Charging bolt, plugged full-charge symbol, yellow low-battery warning, and zero-idle OS watchers that update theme colors the instant wallpapers change.</p></div></div>
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">🧩</div><h3>Desktop Groups &amp; Studio Photos</h3><p>6 Clock &amp; Date themes, 4 Calendar styles, 4 System Monitor themes, 4 Studio Photo frames with reliable delete, and per-widget opacity.</p></div></div>
-        <div class="tilt-card reveal"><div class="feat-body"><div class="feat-icon">🛡️</div><h3>Always Restores Taskbar</h3><p>A tiny guard process (~0.2 MB) watches Zuno and always restores the Windows taskbar if you quit, crash, or kill it. No system files touched.</p></div></div>
-      </div>
-    </section>
-
-    <!-- Live Top Bar Strips -->
-    <section class="block container">
-      <div class="sec-head reveal">
-        <span class="tag">Top Bar &amp; Dock</span>
-        <h2>Every pixel reacts at once</h2>
-        <p>Click any screenshot to inspect it full-size in the 3D lightbox viewer.</p>
-      </div>
-      <div class="grid" style="gap: 18px;">
-        <div class="tilt-card reveal">
-          <div class="shot-cap">Top Menu Bar &amp; Dynamic Notch Strip</div>
-          <img src="images/top-notch-strip.png" alt="Top Menu Bar and Dynamic Notch" class="zoomable">
+      <div class="features-grid">
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+          <h3>Top menu bar and Notch</h3>
+          <p>Windows mark, active app name, menus, curved Notch, and widgets that reflow around the active menu without overlapping open windows.</p>
         </div>
-        <div class="tilt-card reveal">
-          <div class="shot-cap">All Enabled Top Widgets Auto-Aligned</div>
-          <img src="images/top-widgets-strip.png" alt="All Enabled Top Widgets" class="zoomable">
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <h3>Synced song lyrics</h3>
+          <p>Fetches timed lines from lrclib.net using the compact single-track endpoint, supports multi-timestamp LRC, and wraps long lines cleanly.</p>
         </div>
-        <div class="grid cols-2">
-          <div class="tilt-card reveal">
-            <div class="shot-cap">Dynamic Notch — Active Media Controls</div>
-            <img src="images/mac-music.png" alt="Active Media Controls in Notch" class="zoomable">
-          </div>
-          <div class="tilt-card reveal">
-            <div class="shot-cap">Floating Bottom App Dock &amp; Classic Islands</div>
-            <img src="images/bottom-bar.png" alt="Classic Bottom Bar Islands" class="zoomable">
-          </div>
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>
+          <h3>Bluetooth and Wi-Fi controls</h3>
+          <p>Click paired Bluetooth devices to connect, disconnect directly from either list, refresh on demand, and see connected earbuds or speakers on the bar.</p>
+        </div>
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="16" height="10" rx="2"/><line x1="22" y1="11" x2="22" y2="13"/></svg>
+          <h3>Battery and wallpaper sync</h3>
+          <p>Charging bolt, plugged full-charge indicator, yellow low-battery state at 20% or below, and OS watchers that update glass colors when wallpapers change.</p>
+        </div>
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <h3>Desktop groups and widgets</h3>
+          <p>Six Clock themes, four Calendar layouts, four System Monitor views, four Studio Photo frames with per-photo delete, and per-widget opacity.</p>
+        </div>
+        <div class="feature">
+          <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <h3>Taskbar recovery</h3>
+          <p>A separate guard process watches Zuno and restores the Windows taskbar if it quits, crashes, or is killed. Recovery command: zuno --restore.</p>
         </div>
       </div>
     </section>
 
-    <!-- Live Bar Widgets -->
-    <section class="block container" id="widgets">
-      <div class="sec-head reveal">
-        <span class="tag">Live Telemetry</span>
-        <h2>Rich glass panels one click away</h2>
-        <p>Toggle, reorder, and drag islands straight along the bar.</p>
+    <section class="block" id="bars">
+      <div class="sec-head">
+        <h2>Top bar, Notch, and dock</h2>
+        <p>Enabled islands sit beside the Notch while the hidden bottom dock wakes immediately on bottom edge hover</p>
       </div>
-      <div class="grid cols-4">
-        <div class="tilt-card reveal"><div class="shot-cap">Memory &amp; Top Processes</div><img src="images/widget-memory.png" alt="Memory" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Network Traffic &amp; Ports</div><img src="images/widget-network.png" alt="Network" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Disks &amp; Storage</div><img src="images/widget-disk.png" alt="Disks" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">AI Plan Limits</div><img src="images/widget-ai.png" alt="AI Limits" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">GitHub Contributions</div><img src="images/widget-github.png" alt="GitHub" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Screen Time</div><img src="images/widget-screentime.png" alt="Screen Time" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Month Calendar &amp; To-Do</div><img src="images/month-calendar.png" alt="Calendar" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Quick Settings &amp; Tray</div><img src="images/quick-settings.png" alt="Quick Settings" class="zoomable"></div>
-      </div>
-    </section>
-
-    <!-- 3D Orbiting Desktop Widgets Carousel -->
-    <section class="block container" id="desktop">
-      <div class="sec-head reveal">
-        <span class="tag">3D Desktop Layer</span>
-        <h2>Desktop Widgets &amp; Groups in Orbit</h2>
-        <p>Spin the carousel or click a widget to bring it front and center.</p>
-      </div>
-      <div class="carousel-box reveal">
-        <div class="ring-3d" id="widgetRing">
-          <div class="ring-face" style="transform: rotateY(0deg) translateZ(290px);">
-            <div class="shot-cap">Clock Widget (6 Themes)</div>
-            <img src="images/zone-clock.png" alt="Clock Widget" class="zoomable">
-          </div>
-          <div class="ring-face" style="transform: rotateY(72deg) translateZ(290px);">
-            <div class="shot-cap">Calendar Widget (4 Themes)</div>
-            <img src="images/zone-calendar.png" alt="Calendar Widget" class="zoomable">
-          </div>
-          <div class="ring-face" style="transform: rotateY(144deg) translateZ(290px);">
-            <div class="shot-cap">Sticky Notes / To-Do</div>
-            <img src="images/zone-todo.png" alt="Sticky Notes" class="zoomable">
-          </div>
-          <div class="ring-face" style="transform: rotateY(216deg) translateZ(290px);">
-            <div class="shot-cap">Desktop Group</div>
-            <img src="images/desktop-group.png" alt="Desktop Group" class="zoomable">
-          </div>
-          <div class="ring-face" style="transform: rotateY(288deg) translateZ(290px);">
-            <div class="shot-cap">System Monitor (4 Themes)</div>
-            <img src="images/zone-system.png" alt="System Monitor" class="zoomable">
-          </div>
+      <div class="stack">
+        <figure class="shot">
+          <figcaption class="shot-head"><span>Top menu bar and Notch</span><span class="meta">MacBook style</span></figcaption>
+          <div class="shot-media"><img src="images/top-notch-strip.png" alt="Top menu bar and Notch" class="zoomable"></div>
+        </figure>
+        <figure class="shot">
+          <figcaption class="shot-head"><span>All enabled top widgets auto-aligned</span><span class="meta">Dynamic spacing</span></figcaption>
+          <div class="shot-media"><img src="images/top-widgets-strip.png" alt="All enabled top widgets auto-aligned" class="zoomable"></div>
+        </figure>
+        <figure class="shot dock-frame">
+          <figcaption class="shot-head"><span>Floating bottom dock</span><span class="meta">Auto-hide</span></figcaption>
+          <div class="shot-media"><img src="images/bottom-dock-strip.png" alt="Floating bottom dock" class="zoomable"></div>
+        </figure>
+        <div class="grid-2">
+          <figure class="shot">
+            <figcaption class="shot-head"><span>Notch media controls</span><span class="meta">Playback</span></figcaption>
+            <div class="shot-media"><img src="images/mac-music.png" alt="Notch media controls" class="zoomable"></div>
+          </figure>
+          <figure class="shot">
+            <figcaption class="shot-head"><span>Classic bottom bar</span><span class="meta">Islands layout</span></figcaption>
+            <div class="shot-media"><img src="images/bottom-bar.png" alt="Classic bottom bar islands layout" class="zoomable"></div>
+          </figure>
         </div>
       </div>
-      <div class="carousel-controls">
-        <button class="tab-btn" data-spin="0">Clock</button>
-        <button class="tab-btn" data-spin="1">Calendar</button>
-        <button class="tab-btn" data-spin="2">Sticky Notes</button>
-        <button class="tab-btn" data-spin="3">Desktop Group</button>
-        <button class="tab-btn" data-spin="4">System Monitor</button>
+    </section>
+
+    <section class="block" id="widgets">
+      <div class="sec-head">
+        <h2>Bar widgets and panels</h2>
+        <p>Click any island on the bar to inspect live processes, ports, storage, AI limits, GitHub activity, or calendar</p>
+      </div>
+      <div class="grid-4">
+        <figure class="shot"><figcaption class="shot-head"><span>Memory</span></figcaption><div class="shot-media"><img src="images/widget-memory.png" alt="Memory and top processes" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Network and ports</span></figcaption><div class="shot-media"><img src="images/widget-network.png" alt="Network traffic and listening ports" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Disks</span></figcaption><div class="shot-media"><img src="images/widget-disk.png" alt="Disk usage and Storage Sense" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>AI limits</span></figcaption><div class="shot-media"><img src="images/widget-ai.png" alt="AI plan limits" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>GitHub</span></figcaption><div class="shot-media"><img src="images/widget-github.png" alt="GitHub contributions" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Screen time</span></figcaption><div class="shot-media"><img src="images/widget-screentime.png" alt="Screen time chart" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Month calendar</span></figcaption><div class="shot-media"><img src="images/month-calendar.png" alt="Month calendar and to-do" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Quick settings</span></figcaption><div class="shot-media"><img src="images/quick-settings.png" alt="Quick settings and tray" class="zoomable"></div></figure>
       </div>
     </section>
 
-    <!-- Settings & Themes -->
-    <section class="block container" id="settings">
-      <div class="sec-head reveal">
-        <span class="tag">Customization</span>
-        <h2>Every switch, right where you expect it</h2>
-        <p>Dark, light, and Windows-matched glass in 7 languages — English, Polish, Spanish, French, German, Hindi, and Tamil.</p>
+    <section class="block" id="desktop">
+      <div class="sec-head">
+        <h2>Desktop widgets and groups</h2>
+        <p>Pinned below open windows with magnetic edge snapping, custom themes, resize fitting, and opacity controls</p>
       </div>
-      <div class="grid cols-3">
-        <div class="tilt-card reveal"><div class="shot-cap">Settings — Bar &amp; Islands</div><img src="images/settings-bar.png" alt="Settings Bar" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Settings — Dynamic Notch &amp; Lyrics</div><img src="images/settings-notch.png" alt="Settings Notch" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Settings — Desktop Groups</div><img src="images/settings-groups.png" alt="Settings Groups" class="zoomable"></div>
+      <div class="grid-3" style="margin-bottom: 16px;">
+        <figure class="shot"><figcaption class="shot-head"><span>Clock</span><span class="meta">6 themes</span></figcaption><div class="shot-media"><img src="images/zone-clock.png" alt="Clock desktop widget" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Calendar</span><span class="meta">4 themes</span></figcaption><div class="shot-media"><img src="images/zone-calendar.png" alt="Calendar desktop widget" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Sticky notes</span><span class="meta">To-do</span></figcaption><div class="shot-media"><img src="images/zone-todo.png" alt="Sticky notes and to-do widget" class="zoomable"></div></figure>
       </div>
-      <div class="grid cols-2" style="margin-top: 18px;">
-        <div class="tilt-card reveal"><div class="shot-cap">Dark Theme — Quick Settings, Home &amp; Start</div><img src="images/dark.jpg" alt="Dark Theme" class="zoomable"></div>
-        <div class="tilt-card reveal"><div class="shot-cap">Light Theme — Weather, Home &amp; Start</div><img src="images/light.jpg" alt="Light Theme" class="zoomable"></div>
+      <div class="grid-2">
+        <figure class="shot"><figcaption class="shot-head"><span>Desktop group</span><span class="meta">Files and apps</span></figcaption><div class="shot-media"><img src="images/desktop-group.png" alt="Desktop group container" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>System monitor</span><span class="meta">4 themes</span></figcaption><div class="shot-media"><img src="images/zone-system.png" alt="System monitor desktop widget" class="zoomable"></div></figure>
       </div>
     </section>
 
-    <!-- Performance Stats & CLI -->
-    <section class="block container" id="specs">
-      <div class="sec-head reveal">
-        <span class="tag">Footprint</span>
-        <h2>Measured on real hardware</h2>
-        <p>AMD Ryzen 5 3550H (Radeon Vega 8 + GTX 1650), 16 GB RAM (13.9 GB usable), Windows 11 build 26300.</p>
+    <section class="block" id="settings">
+      <div class="sec-head">
+        <h2>Settings and themes</h2>
+        <p>Dark, light, and Windows-matched appearance in English, Polish, Spanish, French, German, Hindi, and Tamil</p>
       </div>
-      <div class="grid cols-4" style="margin-bottom: 22px;">
-        <div class="tilt-card stat-card reveal"><div class="stat-num" data-count="4.13" data-suffix=" MB">4.13 MB</div><div class="stat-lbl">Single standalone exe</div></div>
-        <div class="tilt-card stat-card reveal"><div class="stat-num" data-count="28" data-suffix=" MB">~28 MB</div><div class="stat-lbl">Idle working set after trim</div></div>
-        <div class="tilt-card stat-card reveal"><div class="stat-num" data-count="0.2" data-suffix=" MB">0.2 MB</div><div class="stat-lbl">Guard process working set</div></div>
-        <div class="tilt-card stat-card reveal"><div class="stat-num" data-count="7" data-suffix=" Langs">7 Langs</div><div class="stat-lbl">EN · PL · ES · FR · DE · HI · TA</div></div>
+      <div class="grid-3" style="margin-bottom: 16px;">
+        <figure class="shot"><figcaption class="shot-head"><span>Bar and islands</span></figcaption><div class="shot-media"><img src="images/settings-bar.png" alt="Settings - Bar and islands" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Notch and lyrics</span></figcaption><div class="shot-media"><img src="images/settings-notch.png" alt="Settings - Notch and lyrics" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Desktop groups</span></figcaption><div class="shot-media"><img src="images/settings-groups.png" alt="Settings - Desktop groups" class="zoomable"></div></figure>
       </div>
-      <pre class="cli reveal">zuno.exe              start, or open settings of the running copy
-zuno.exe --try        run beside the Windows taskbar (changes nothing)
+      <div class="grid-2">
+        <figure class="shot"><figcaption class="shot-head"><span>Dark theme</span><span class="meta">Quick settings, Home, Start</span></figcaption><div class="shot-media"><img src="images/dark.jpg" alt="Dark theme overview" class="zoomable"></div></figure>
+        <figure class="shot"><figcaption class="shot-head"><span>Light theme</span><span class="meta">Weather, Home, Start</span></figcaption><div class="shot-media"><img src="images/light.jpg" alt="Light theme overview" class="zoomable"></div></figure>
+      </div>
+    </section>
+
+    <section class="block" id="usage">
+      <div class="sec-head">
+        <h2>Footprint and commands</h2>
+        <p>Measured on AMD Ryzen 5 3550H (Radeon Vega 8 and GTX 1650), 16 GB RAM (13.9 GB usable), Windows 11 build 26300</p>
+      </div>
+      <div class="stats-row">
+        <div class="stat">
+          <div class="stat-label">Binary size</div>
+          <div class="stat-value">4.13 MB</div>
+          <div class="stat-ref">target\release\zuno.exe</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Idle working set</div>
+          <div class="stat-value">~28 MB</div>
+          <div class="stat-ref">24–31 MB after trim</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Guard process</div>
+          <div class="stat-value">0.2 MB</div>
+          <div class="stat-ref">~2.2 MB private</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Languages</div>
+          <div class="stat-value">7</div>
+          <div class="stat-ref">EN PL ES FR DE HI TA</div>
+        </div>
+      </div>
+      <div class="cli-grid">
+        <div class="panel">
+          <h3>Command-line options</h3>
+          <pre>zuno.exe              start, or open settings of running copy
+zuno.exe --try        run beside the Windows taskbar
 zuno.exe --install    copy to your programs with a shortcut
 zuno.exe --quit       end the running copy
 zuno.exe --restore    bring the Windows taskbar back
 zuno.exe --uninstall  remove the installed copy
 zuno.exe --version    print the version</pre>
+        </div>
+        <div class="panel">
+          <h3>Common shortcuts</h3>
+          <div class="shortcuts">
+            <div class="sc-row"><span>Start and search</span><div><kbd>Win</kbd> <kbd>S</kbd></div></div>
+            <div class="sc-row"><span>Quick settings</span><div><kbd>Win</kbd> <kbd>A</kbd></div></div>
+            <div class="sc-row"><span>Clipboard history</span><div><kbd>Win</kbd> <kbd>V</kbd></div></div>
+            <div class="sc-row"><span>Notes</span><div><kbd>Win</kbd> <kbd>Shift</kbd> <kbd>N</kbd></div></div>
+            <div class="sc-row"><span>Window switcher</span><div><kbd>Alt</kbd> <kbd>Tab</kbd></div></div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
   <footer>
-    <div class="container">
+    <div class="container footer-inner">
       <p>
-        Inspired by <a href="https://github.com/fursonek/smooth">github.com/fursonek/smooth</a> ·
+        Inspired by <a href="https://github.com/fursonek/smooth">fursonek/smooth</a> ·
         Weather by <a href="https://open-meteo.com">Open-Meteo</a> ·
         Lyrics by <a href="https://lrclib.net">lrclib.net</a> ·
-        Licensed under <a href="https://github.com/karthi11040/Zuno/blob/main/LICENSE">GPL-3.0</a>
+        <a href="https://github.com/karthi11040/Zuno/blob/main/LICENSE">GPL-3.0</a>
       </p>
-      <p style="margin-top: 8px;">
-        Zuno is an independent project, not affiliated with or endorsed by Microsoft.
-      </p>
+      <p>Independent project, not affiliated with Microsoft</p>
     </div>
   </footer>
 
@@ -919,148 +908,41 @@ zuno.exe --version    print the version</pre>
   </div>
 
   <script>
-    // 1. 3D Perspective Star/Constellation Grid Canvas
-    const canvas = document.getElementById('space');
-    const ctx = canvas.getContext('2d');
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let cw = 0, ch = 0, mx = 0, my = 0;
-    const pts = Array.from({ length: 90 }, () => ({
-      x: (Math.random() - 0.5) * 1600,
-      y: (Math.random() - 0.5) * 900,
-      z: Math.random() * 1200 + 100,
-      s: Math.random() * 1.8 + 0.6,
-      c: Math.random() > 0.5 ? '56,189,248' : '168,85,247'
-    }));
-
-    function resize() {
-      cw = canvas.width = window.innerWidth;
-      ch = canvas.height = window.innerHeight;
-    }
-    window.addEventListener('resize', resize);
-    resize();
-
-    window.addEventListener('pointermove', (e) => {
-      mx = (e.clientX / cw - 0.5) * 2;
-      my = (e.clientY / ch - 0.5) * 2;
-    }, { passive: true });
-
-    let t = 0;
-    function drawSpace() {
-      ctx.clearRect(0, 0, cw, ch);
-      const fov = 520;
-      const scrollShift = window.scrollY * 0.18;
-
-      // Subtle 3D perspective horizon grid
-      ctx.strokeStyle = 'rgba(99,102,241,0.11)';
-      ctx.lineWidth = 1;
-      const gy = ch * 0.72 + my * 18;
-      for (let i = -8; i <= 8; i++) {
-        ctx.beginPath();
-        ctx.moveTo(cw / 2 + i * 32 - mx * 30, gy);
-        ctx.lineTo(cw / 2 + i * 240 - mx * 70, ch + 40);
-        ctx.stroke();
+    const pill = document.getElementById('notchPill');
+    const note = document.getElementById('notchNote');
+    const views = {
+      idle: {
+        cls: 'notch-pill',
+        html: '<span class="notch-dot" aria-hidden="true"></span><span>Good morning, Karthi</span><span class="notch-ring">100</span>',
+        note: 'At rest: greeting, camera or mic indicator, and battery ring'
+      },
+      music: {
+        cls: 'notch-pill wide',
+        html: '<span>Hope — XXXTENTACION</span><span class="lyric-line">This song is dedicated to you</span><span style="font-family:var(--mono);font-size:12px;color:var(--text-3);">0:32 / 1:50</span>',
+        note: 'Playback: track title, synced lyric line, and live timer with seek bar'
+      },
+      widgets: {
+        cls: 'notch-pill wide',
+        html: '<span style="font-family:var(--mono);font-size:12px;">CPU 25%</span><span style="color:var(--text-3);">·</span><span style="font-family:var(--mono);font-size:12px;">RAM 53%</span><span style="color:var(--text-3);">·</span><span style="font-family:var(--mono);font-size:12px;">INR 92.91</span><span style="color:var(--text-3);">·</span><span style="font-family:var(--mono);font-size:12px;">63.5 GB</span><span style="color:var(--text-3);">·</span><span style="font-family:var(--mono);font-size:12px;">28°C</span>',
+        note: 'Auto-aligned: enabled bar widgets reflow beside the Notch and active menu'
       }
-      for (let r = 0; r < 7; r++) {
-        const p = ((r / 7) + (t * 0.0005)) % 1;
-        const y = gy + p * p * (ch - gy + 60);
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(cw, y);
-        ctx.stroke();
-      }
-
-      // 3D depth particles
-      for (const p of pts) {
-        if (!reduced) p.z -= 0.75;
-        if (p.z < 60) p.z = 1260;
-        const k = fov / p.z;
-        const sx = cw / 2 + (p.x - mx * 90) * k;
-        const sy = ch / 2 + (p.y - my * 60 + (scrollShift % 400) - 200) * k;
-        const a = Math.max(0.05, Math.min(0.85, 1 - p.z / 1300));
-        ctx.fillStyle = `rgba(${p.c},${a})`;
-        ctx.beginPath();
-        ctx.arc(sx, sy, Math.max(0.6, p.s * k * 1.4), 0, Math.PI * 2);
-        ctx.fill();
-      }
-      t++;
-      if (!reduced) requestAnimationFrame(drawSpace);
-    }
-    drawSpace();
-
-    // 2. Hero 3D Perspective Tilt Rig
-    const heroStage = document.getElementById('heroStage');
-    const heroGlare = document.getElementById('heroGlare');
-    if (heroStage && !reduced) {
-      window.addEventListener('pointermove', (e) => {
-        const rx = (0.5 - e.clientY / window.innerHeight) * 10;
-        const ry = (e.clientX / window.innerWidth - 0.5) * 12;
-        heroStage.style.transform = `rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
-        const gx = (e.clientX / window.innerWidth) * 100;
-        const gy = (e.clientY / window.innerHeight) * 100;
-        heroGlare.style.background = `radial-gradient(560px circle at ${gx}% ${gy}%, rgba(255,255,255,0.18), transparent 55%)`;
-      }, { passive: true });
-    }
-
-    // 3. 3D Mouse Tilt + Specular Glare for Cards
-    document.querySelectorAll('.tilt-card').forEach((card) => {
-      card.addEventListener('pointermove', (e) => {
-        const r = card.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width;
-        const y = (e.clientY - r.top) / r.height;
-        card.style.setProperty('--mx', `${x * 100}%`);
-        card.style.setProperty('--my', `${y * 100}%`);
-        if (!reduced) {
-          card.style.transform = `perspective(900px) rotateX(${(0.5 - y) * 9}deg) rotateY(${(x - 0.5) * 9}deg) translateZ(8px)`;
-        }
-      });
-      card.addEventListener('pointerleave', () => {
-        card.style.transform = '';
-      });
-    });
-
-    // 4. Interactive Dynamic Notch Morphing
-    const notchDemo = document.getElementById('notchDemo');
-    const notchViews = {
-      idle: `<span class="notch-sun"></span><span style="font-weight:600;font-size:0.92rem;">Good morning, Karthi</span><span class="notch-ring">100</span>`,
-      music: `<span style="width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#6366f1,#ec4899);display:grid;place-items:center;">🎵</span><div style="text-align:left;line-height:1.25;"><div style="font-weight:700;font-size:0.86rem;">Hope · XXXTENTACION</div><div style="font-size:0.76rem;color:#bae6fd;border-left:2.5px solid #38bdf8;padding-left:6px;margin-top:2px;">This song is dedicated to you</div></div><span class="eq"><span></span><span></span><span></span><span></span></span>`,
-      widgets: `<span style="font-size:0.82rem;font-weight:600;">CPU 25%</span><span style="opacity:.35;">|</span><span style="font-size:0.82rem;font-weight:600;">RAM 53%</span><span style="opacity:.35;">|</span><span style="font-size:0.82rem;font-weight:600;">INR 92.91</span><span style="opacity:.35;">|</span><span style="font-size:0.82rem;font-weight:600;color:#4ade80;">🎧 80%</span><span style="opacity:.35;">|</span><span style="font-size:0.82rem;font-weight:600;color:#facc15;">28°C</span>`
     };
-    document.querySelectorAll('.tab-btn[data-mode]').forEach((btn) => {
+
+    document.querySelectorAll('.tab[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn[data-mode]').forEach((b) => b.classList.remove('active'));
+        document.querySelectorAll('.tab[data-mode]').forEach((b) => {
+          b.classList.remove('active');
+          b.setAttribute('aria-selected', 'false');
+        });
         btn.classList.add('active');
-        const mode = btn.dataset.mode;
-        notchDemo.className = `notch-demo ${mode === 'idle' ? '' : 'mode-' + mode}`;
-        notchDemo.innerHTML = notchViews[mode];
+        btn.setAttribute('aria-selected', 'true');
+        const v = views[btn.dataset.mode];
+        pill.className = v.cls;
+        pill.innerHTML = v.html;
+        note.textContent = v.note;
       });
     });
 
-    // 5. 3D Rotating Desktop Widgets Ring
-    const ring = document.getElementById('widgetRing');
-    let spinIdx = 0;
-    function setSpin(i) {
-      spinIdx = i;
-      ring.style.transform = `rotateY(${-i * 72}deg)`;
-    }
-    document.querySelectorAll('.tab-btn[data-spin]').forEach((btn) => {
-      btn.addEventListener('click', () => setSpin(Number(btn.dataset.spin)));
-    });
-    if (!reduced) {
-      setInterval(() => setSpin((spinIdx + 1) % 5), 3600);
-    }
-
-    // 6. Scroll Reveal Observer
-    const io = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (en.isIntersecting) {
-          en.target.classList.add('in');
-          io.unobserve(en.target);
-        }
-      });
-    }, { threshold: 0.12 });
-    document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
-
-    // 7. Lightbox Image Zoom
     const lb = document.getElementById('lightbox');
     const lbImg = document.getElementById('lightboxImg');
     document.querySelectorAll('.zoomable').forEach((img) => {
