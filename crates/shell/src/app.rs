@@ -602,10 +602,16 @@ impl App {
             Tick::Device => self.devices_settled(),
             // A short animation, then nothing runs at all.
             Tick::Check => {
-                if self.st.ticked.is_some_and(|t| t.1.elapsed() < Duration::from_millis(450)) {
-                    self.after(Tick::Check, 16);
-                } else {
+                let todo_anim = self.st.ticked.is_some_and(|t| t.1.elapsed() < Duration::from_millis(450));
+                if !todo_anim {
                     self.st.ticked = None;
+                }
+                let bin_anim = self.st.recycled.is_some_and(|t| t.elapsed() < Duration::from_millis(900));
+                if !bin_anim {
+                    self.st.recycled = None;
+                }
+                if todo_anim || bin_anim {
+                    self.after(Tick::Check, 16);
                 }
                 self.dirty |= topic::LISTS;
             }

@@ -57,7 +57,14 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
-        Quick::Wifi | Quick::Bluetooth => 440.0,
+        Quick::Wifi => {
+            let n = st.net.networks.len().max(1) as f32;
+            (PAD * 2.0 + 48.0 + n * 48.0 + 52.0).clamp(180.0, 420.0)
+        }
+        Quick::Bluetooth => {
+            let n = st.net.devices.len().max(1) as f32;
+            (PAD * 2.0 + 48.0 + n * 48.0 + 52.0).clamp(180.0, 420.0)
+        }
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
         Quick::Sound => (PAD * 2.0 + 48.0 + 28.0 + st.sound.devices.len() as f32 * 44.0 + 44.0 + session_height(st)).min(620.0),
         Quick::Power => PAD * 2.0 + 48.0 + if st.battery.is_some() { 76.0 } else { 0.0 } + if st.mode.is_some() { 28.0 + 40.0 + 12.0 } else { 0.0 } + 28.0 + st.plans.len() as f32 * 42.0 + 44.0,
@@ -389,7 +396,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let ask = w.secure && !w.known;
                 let mut r = row.inset(12.0, 0.0);
                 if w.connected {
-                    let btn_w = ui.p.measure(tr("Disconnect"), 11.5, 600) + 18.0;
+                    let btn_w = (ui.p.measure(tr("Disconnect"), 11.5, 600) + 28.0).max(88.0);
                     let btn = r.cut_right(btn_w).center(btn_w, 26.0);
                     ui.button(btn, None, tr("Disconnect"), Kind::Normal, Act::Disconnect);
                     r.cut_right(8.0);
@@ -423,7 +430,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let row = a.cut_top(48.0).inset(0.0, 2.0);
                 let mut r = row.inset(12.0, 0.0);
                 if d.connected {
-                    let btn_w = ui.p.measure(tr("Disconnect"), 11.5, 600) + 18.0;
+                    let btn_w = (ui.p.measure(tr("Disconnect"), 11.5, 600) + 28.0).max(88.0);
                     let btn = r.cut_right(btn_w).center(btn_w, 26.0);
                     ui.button(btn, None, tr("Disconnect"), Kind::Normal, Act::BtDisconnect(d.id.clone(), d.addr, d.is_le));
                     r.cut_right(6.0);

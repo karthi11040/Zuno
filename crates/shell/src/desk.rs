@@ -245,7 +245,23 @@ impl App {
             }
             Ev::Drop(_, files, _) => {
                 let id = self.desks[n].id;
-                self.zone(id, |z| z.put(files));
+                let is_bin = self.st.zones.iter().any(|z| z.id == id && z.kind == zones::Kind::RecycleBin);
+                if is_bin {
+                    let mut any = false;
+                    for f in files {
+                        if zuno_platform::files::recycle(f) {
+                            any = true;
+                        }
+                    }
+                    if any {
+                        self.st.recycled = Some(std::time::Instant::now());
+                        zuno_platform::files::play_recycle_sound();
+                        self.dirty |= topic::LISTS;
+                        self.after(Tick::Check, 16);
+                    }
+                } else {
+                    self.zone(id, |z| z.put(files));
+                }
             }
             Ev::Press(_, button, x, y) => {
                 // A click beside a menu or a panel closes it, and the keyboard was never ours to tell.

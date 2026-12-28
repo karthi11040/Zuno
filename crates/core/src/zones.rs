@@ -43,13 +43,15 @@ pub enum Kind {
     Battery,
     System,
     Todo,
+    RecycleBin,
 }
 
 impl Kind {
-    pub const WIDGETS: [Kind; 8] = [Kind::Photo, Kind::Clock, Kind::Calendar, Kind::Weather, Kind::Music, Kind::Battery, Kind::System, Kind::Todo];
+    pub const WIDGETS: [Kind; 9] = [Kind::Photo, Kind::Clock, Kind::Calendar, Kind::Weather, Kind::Music, Kind::Battery, Kind::System, Kind::Todo, Kind::RecycleBin];
     fn size(self) -> (f32, f32) {
         match self {
             Kind::Clock | Kind::Battery => (200.0, 160.0),
+            Kind::RecycleBin => (190.0, 170.0),
             Kind::Calendar => (260.0, 240.0),
             Kind::Todo => (260.0, 220.0),
             Kind::Music => (300.0, 160.0),

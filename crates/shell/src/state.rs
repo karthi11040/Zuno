@@ -141,6 +141,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// Filter settings pages and features.
+    Settings,
     Notes,
     /// The text of the note that is open.
     Note,
@@ -530,6 +532,7 @@ pub struct State {
     pub peek: Option<u32>,
     /// The to-do that has just been done, while the tick is being drawn.
     pub ticked: Option<(usize, Instant)>,
+    pub recycled: Option<Instant>,
     /// The note that is being written in, whether with room, and the first line in sight.
     pub note: Option<std::path::PathBuf>,
     pub note_big: bool,
@@ -636,6 +639,7 @@ impl State {
             cal_off: 0,
             peek: None,
             ticked: None,
+            recycled: None,
             note: None,
             note_big: false,
             note_full: false,

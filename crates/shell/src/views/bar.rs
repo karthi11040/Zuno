@@ -293,9 +293,11 @@ pub fn menu_bar_steps(st: &State, sh: &Shared) -> Vec<f32> {
     let w = sh.measure(&front_name, 13.5, 700, None).0.min(210.0).ceil();
     let mut x = 12.0 + 28.0 + 10.0 + w + 14.0 + 4.0;
     let mut steps = vec![x];
-    for (_, label) in top_menus() {
-        x += sh.measure(label, 13.0, 500, None).0.ceil() + 16.0 + 2.0;
-        steps.push(x);
+    if st.cfg.bar.show_menus {
+        for (_, label) in top_menus() {
+            x += sh.measure(label, 13.0, 500, None).0.ceil() + 16.0 + 2.0;
+            steps.push(x);
+        }
     }
     steps
 }
@@ -331,15 +333,17 @@ pub fn menu_bar(ui: &mut Ui) {
         ui.spot(app_r, &front_name, 7.0, act);
         x = app_r.right() + 4.0;
     }
-    for (menu, label) in top_menus() {
-        let w = ui.p.measure(label, 13.0, 500).ceil();
-        let r = rect(x, (a.h - 28.0) / 2.0, w + 16.0, 28.0);
-        if r.right() > stop_x {
-            break;
+    if ui.st.cfg.bar.show_menus {
+        for (menu, label) in top_menus() {
+            let w = ui.p.measure(label, 13.0, 500).ceil();
+            let r = rect(x, (a.h - 28.0) / 2.0, w + 16.0, 28.0);
+            if r.right() > stop_x {
+                break;
+            }
+            ui.text(label, r.inset(8.0, 0.0), 13.0, 500, c.text);
+            ui.spot(r, label, 7.0, Act::Open(What::Menu(Menu::Top(menu))));
+            x = r.right() + 2.0;
         }
-        ui.text(label, r.inset(8.0, 0.0), 13.0, 500, c.text);
-        ui.spot(r, label, 7.0, Act::Open(What::Menu(Menu::Top(menu))));
-        x = r.right() + 2.0;
     }
 }
 

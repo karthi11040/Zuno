@@ -806,6 +806,7 @@ impl App {
             Field::NoteName => self.set_field(Some(Field::Note)),
             // Enter is a new line there, handled with the other keys.
             Field::Note => {}
+            Field::Settings => {}
         }
     }
     fn edit_note(&mut self, path: std::path::PathBuf) {
@@ -958,5 +959,6 @@ pub fn kind_name(k: zuno_core::zones::Kind) -> &'static str {
         Kind::Battery => tr("Battery"),
         Kind::System => tr("System"),
         Kind::Todo => tr("To do"),
+        Kind::RecycleBin => tr("Recycle Bin"),
     }
 }

@@ -33,7 +33,7 @@ pub fn topics(st: &State, id: u32) -> u32 {
             Tile::Music => MEDIA | ICONS,
             Tile::Battery => POWER,
             Tile::System => STATS,
-            Tile::Todo => LISTS,
+            Tile::Todo | Tile::RecycleBin => LISTS,
         }
 }
 pub fn size(st: &State, id: u32) -> (f32, f32) {
@@ -404,6 +404,84 @@ fn widget(ui: &mut Ui, z: &Zone) {
                 ui.spot(rect(tick.x - 4.0, row.y, row.right() - tick.x + 4.0, row.h), &t.text, 8.0, Act::TodoDone(i));
                 ui.spot(gone, tr("Delete"), 10.0, Act::TodoDelete(i));
             }
+        }
+        Tile::RecycleBin => {
+            let title_s = (13.5 * k).clamp(11.5, 16.5);
+            let sub_s = (10.5 * k).clamp(9.0, 12.5);
+            // 0.85s animated sequence: lid opens + paper drops (0..0.32), paper crushes (0.32..0.62), lid closes + ripple (0.62..0.85).
+            let phase = st.recycled.and_then(|at| {
+                let t = at.elapsed().as_secs_f32() / 0.85;
+                (t < 1.0).then_some(t)
+            });
+            let lid_open = match phase {
+                Some(t) if t < 0.25 => t / 0.25,
+                Some(t) if t < 0.65 => 1.0,
+                Some(t) => (1.0 - (t - 0.65) / 0.35).max(0.0),
+                None => 0.0,
+            };
+            let swell = phase.map_or(0.0, |t| (t * std::f32::consts::PI).sin());
+            let badge_d = ((34.0 * k).clamp(26.0, 46.0) * 1.9 + 6.0 * swell).min(a.w.min(a.h) * 0.58);
+            let badge = rect(all.cx() - badge_d / 2.0, all.cy() - badge_d * 0.62, badge_d, badge_d);
+            ui.p.fill(badge, badge_d / 2.0, c.accent.alpha(0.14 + 0.18 * swell));
+            ui.p.stroke(badge, badge_d / 2.0, 1.2 + swell * 0.8, c.accent.alpha(0.32 + 0.45 * swell));
+            // Expanding ripple ring when the drop completes.
+            if let Some(t) = phase {
+                if t > 0.55 {
+                    let rt = (t - 0.55) / 0.45;
+                    let ring_d = badge_d + 28.0 * rt;
+                    let ring = rect(badge.cx() - ring_d / 2.0, badge.cy() - ring_d / 2.0, ring_d, ring_d);
+                    ui.p.stroke(ring, ring_d / 2.0, 1.5, c.accent.alpha((1.0 - rt) * 0.65));
+                }
+            }
+            // Vector dustbin: body + vertical slats + animated lid that lifts & tilts open.
+            let bw = (22.0 * k).clamp(16.0, 30.0);
+            let bh = (24.0 * k).clamp(18.0, 32.0);
+            let bx = badge.cx() - bw / 2.0;
+            let by = badge.cy() - bh * 0.35;
+            let body = rect(bx, by, bw, bh);
+            ui.p.stroke(body, 4.0, 2.0, c.accent);
+            ui.p.fill(rect(bx + bw * 0.30, by + 5.0, 1.6, bh - 10.0), 0.8, c.accent.alpha(0.75));
+            ui.p.fill(rect(bx + bw * 0.62, by + 5.0, 1.6, bh - 10.0), 0.8, c.accent.alpha(0.75));
+            // Lid lifts up as lid_open increases.
+            let lid_lift = lid_open * 9.0 * k;
+            let lid_w = bw + 8.0;
+            let lid = rect(badge.cx() - lid_w / 2.0, by - 5.0 - lid_lift, lid_w, 3.0);
+            ui.p.fill(lid, 1.5, c.accent);
+            ui.p.fill(rect(badge.cx() - 4.0, lid.y - 3.5, 8.0, 3.0), 1.5, c.accent);
+            // Paper dropping & crushing animation inside the open bin.
+            if let Some(t) = phase {
+                if t < 0.38 {
+                    let pt = t / 0.38;
+                    let py = by - 18.0 * k + pt * (20.0 * k);
+                    let ps = (10.0 * k) * (1.0 - 0.15 * pt);
+                    let paper = rect(badge.cx() - ps / 2.0, py, ps, ps * 1.15);
+                    ui.p.fill(paper, 2.0, c.text.alpha(0.95));
+                } else if t < 0.68 {
+                    let ct = (t - 0.38) / 0.30;
+                    // Paper squishes flat inside the bin.
+                    let pw = (12.0 * k) * (1.0 - 0.5 * ct);
+                    let ph = (8.0 * k) * (1.0 - 0.72 * ct).max(1.5);
+                    ui.p.fill(rect(badge.cx() - pw / 2.0, by + bh * 0.45, pw, ph), 2.0, c.text.alpha(1.0 - ct * 0.7));
+                    // Tiny crumple specks bursting out around the rim.
+                    let sp = 1.0 - ct;
+                    for (dx, dy) in [(-1.0, -0.7), (1.0, -0.6), (-0.6, -1.2), (0.7, -1.1), (0.0, -1.4)] {
+                        let px = badge.cx() + dx * (10.0 + 10.0 * ct) * k;
+                        let py = by + dy * (6.0 + 8.0 * ct) * k;
+                        ui.p.fill(rect(px - 1.8, py - 1.8, 3.6, 3.6), 1.8, c.accent.alpha(sp * 0.9));
+                    }
+                }
+            }
+            let t_r = rect(a.x, badge.bottom() + 8.0, a.w, title_s + 5.0);
+            ui.p.text(tr("Recycle Bin"), t_r, TextStyle { size: title_s, weight: 700, align: Align::Center, color: c.text, wrap: false });
+            let s_r = rect(a.x, t_r.bottom() + 1.0, a.w, sub_s + 5.0);
+            let sub_text = if phase.is_some() { tr("Recycled!") } else { tr("Drop to recycle") };
+            ui.p.text(
+                sub_text,
+                s_r,
+                TextStyle { size: sub_s, weight: if phase.is_some() { 600 } else { 400 }, align: Align::Center, color: if phase.is_some() { c.accent } else { c.dim }, wrap: false },
+            );
+            let s = ui.spot(all, tr("Recycle Bin"), 18.0, Act::Url("shell:RecycleBinFolder".into()));
+            (s.alt, s.glow) = (Act::Open(What::Menu(Menu::Zone(id, None))), None);
         }
     }
     // Last, so that it lies over the picture and whatever else: the corner to resize by.

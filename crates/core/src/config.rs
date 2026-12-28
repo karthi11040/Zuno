@@ -208,6 +208,8 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// Show File, Edit, View, Go, Window, Help in the MacBook-style top menu bar.
+    pub show_menus: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -397,6 +399,7 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            show_menus: true,
             disk: DiskShows::Free,
             pins: None,
             net_bits: false,

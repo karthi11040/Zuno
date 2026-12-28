@@ -35,6 +35,24 @@ fn page(p: Page) -> (char, &'static str) {
     }
 }
 
+fn page_keywords(p: Page) -> &'static str {
+    match p {
+        Page::General => "language startup update reset uninstall autostart",
+        Page::Look => "theme color dark light wallpaper font opacity glass blur animation accent",
+        Page::Bar => "taskbar macbook dock width menu file edit view go window help tray pins disk network battery screen time apps",
+        Page::Notch => "island lyrics compact expanded music toast pill battery ring camera",
+        Page::Groups => "desktop widget recycle bin dustbin clock calendar photo todo weather system battery group rename icon",
+        Page::Home => "panel lyrics compact expanded agenda todo notes clipboard music",
+        Page::Search => "start menu files drive google index shortcut",
+        Page::Alerts => "notification banner dnd do not disturb sound screenshot code",
+        Page::Keys => "hotkey shortcut keyboard ctrl alt shift",
+        Page::Ai => "claude openai gemini codex limit usage quota token",
+        Page::Feeds => "weather city github currency calendar account",
+        Page::Privacy => "camera microphone screen location privacy indicator",
+        Page::About => "version github release update license credit",
+    }
+}
+
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
@@ -44,11 +62,18 @@ pub fn draw(ui: &mut Ui, p: Page) {
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
     ui.text(zuno_core::APP, top, 15.0, 600, c.text);
-    nav.cut_top(6.0);
+    // Search input to filter Settings pages & features.
+    let sr = nav.cut_top(34.0);
+    ui.field(sr, Field::Settings, tr("Search settings…"), Some(g::SEARCH), 13.0);
+    nav.cut_top(8.0);
+    let q_low = ui.st.draft(Field::Settings).trim().to_lowercase();
     for x in Page::ALL {
+        let (gl, name) = page(x);
+        if !q_low.is_empty() && !name.to_lowercase().contains(&q_low) && !page_keywords(x).contains(&q_low) {
+            continue;
+        }
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
         let on = x == p;
-        let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, 12.0));
         }
@@ -276,6 +301,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.toggle(tr("MacBook style"), tr("A bar along the top, the island in the middle and a dock below"), cfg.general.mac_layout, |c| c.general.mac_layout ^= true);
             if cfg.general.mac_layout {
+                l.toggle(tr("Show app menus"), tr("File, Edit, View, Go, Window, Help on the top bar"), cfg.bar.show_menus, |c| c.bar.show_menus ^= true);
                 l.pick(tr("Top bar width"), "", picks!(cfg.bar.top_width, bar.top_width; "100%" => 1.0, "85%" => 0.85, "70%" => 0.7, "55%" => 0.55));
                 l.pick(tr("Dock size"), "", picks!(cfg.bar.dock_size, bar.dock_size; tr("Small") => 1.0, tr("Normal") => 1.3, tr("Large") => 1.6, tr("Larger") => 1.9));
             }
@@ -412,9 +438,21 @@ fn rows(l: &mut List, p: Page) {
                 }
                 for z in st.zones.iter().filter(|z| z.kind == zuno_core::zones::Kind::Group) {
                     let n = z.items.len() + z.tabs.iter().map(|t| t.items.len()).sum::<usize>();
-                    l.field(&z.name, tr("Type a new name and press Enter"), Field::Rename(z.id), tr("Rename"));
-                    l.button(&z.name, "", tr("Change icon…"), Act::ChooseIcon(format!("zone:{}", z.id)));
-                    l.button(&z.name, &plural(n as u64, "item", "items", ["element", "elementy", "elementów"]), tr("Remove"), Act::ZoneRemove(z.id));
+                    let sub = plural(n as u64, "item", "items", ["element", "elementy", "elementów"]);
+                    if let Some(q) = l.row(&z.name, &sub, 120.0) {
+                        let c = l.ui.c;
+                        let mut right = q;
+                        let del = right.cut_right(32.0).center(30.0, 30.0);
+                        l.ui.icon_button(del, g::DELETE, tr("Remove"), Act::ZoneRemove(z.id)).detail = z.name.clone();
+                        right.cut_right(4.0);
+                        let ico = right.cut_right(32.0).center(30.0, 30.0);
+                        l.ui.p.fill(ico, 8.0, c.track);
+                        l.ui.icon_button(ico, g::PICTURE, tr("Change icon…"), Act::ChooseIcon(format!("zone:{}", z.id)));
+                        right.cut_right(4.0);
+                        let ren = right.cut_right(32.0).center(30.0, 30.0);
+                        l.ui.p.fill(ren, 8.0, c.track);
+                        l.ui.icon_button(ren, g::EDIT, tr("Rename"), Act::ZoneRename(z.id));
+                    }
                 }
                 l.note(tr("Drop files, folders or programs on a group. They stay where they are; the group only points to them. Move it by its header, resize it by the corner, and click the header to roll it up."));
             }
