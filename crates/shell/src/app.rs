@@ -754,6 +754,13 @@ impl App {
         }
     }
 
+    fn collapse_lyrics(&mut self) {
+        if self.st.cfg.split() && self.st.cfg.home.lyrics && self.st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded {
+            self.st.cfg.home.lyrics_view = zuno_core::config::LyricsView::Compact;
+            self.dirty |= topic::MEDIA;
+        }
+    }
+
     // What the system says.
 
     fn event(&mut self, e: Ev) {
@@ -775,6 +782,10 @@ impl App {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
+                }
+                // Clicking outside the expanded lyrics notch collapses it back to compact strip with lyrics running.
+                if !on {
+                    self.collapse_lyrics();
                 }
             }
             Ev::Shell(code, h) => self.shell(code, h),
@@ -1026,6 +1037,7 @@ impl App {
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
+                self.collapse_lyrics();
                 self.activated();
                 if !self.game {
                     for s in &self.screens {

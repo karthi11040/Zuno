@@ -551,8 +551,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => {
             pill(f, st);
             side_shot(f, st);
-            // The charge ring sits on the right of the notch/pill unless the alert shows its own ring.
-            if let Some(b) = st.battery.filter(|_| st.cfg.alerts.battery_ring && st.pill() != Pill::Device) {
+            // The charge ring sits on the right of the notch/pill unless the alert shows its own ring
+            // or the split expanded lyrics card is open.
+            let expanded_lyrics = st.pill() == Pill::Media && st.cfg.home.lyrics && !st.lyrics.1.is_empty() && st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded && st.cfg.split();
+            if let Some(b) = st.battery.filter(|_| st.cfg.alerts.battery_ring && st.pill() != Pill::Device && !expanded_lyrics) {
                 battery_ring(f, &b);
                 f.gap(if st.cfg.split() { 10.0 } else { 12.0 });
             }
@@ -1197,8 +1199,11 @@ fn pill(f: &mut Flow, st: &State) {
                 return;
             }
             if words && st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Compact && st.cfg.split() {
-                // Compact lyrics strip: album art + centered active bold lyric line only.
-                let cur_txt = zuno_core::lyrics::at(&st.lyrics.1, t.now()).unwrap_or(&t.title);
+                // Compact lyrics strip: album art + designed Big/Small synced lyrics + Prev/Play-Pause/Next controls.
+                // Clicking the lyric strip expands it to the full split lyrics notch.
+                let (prev_l, cur_l, next_l) = zuno_core::lyrics::window(&st.lyrics.1, t.now());
+                let cur_txt = cur_l.unwrap_or(&t.title);
+                let sub_txt = next_l.or(prev_l);
                 f.gap(10.0);
                 f.add(28.0, |ui, r| {
                     let r = r.center(28.0, 28.0);
@@ -1206,14 +1211,40 @@ fn pill(f: &mut Flow, st: &State) {
                         Some(k) => ui.p.image(&k.1, r, 7.0, 1.0),
                         None => ui.picture(&IconRef::App(t.app.clone()), r),
                     }
+                    ui.spot(r, "Expanded lyrics", 7.0, Act::Set(std::rc::Rc::new(|cfg| cfg.home.lyrics_view = zuno_core::config::LyricsView::Expanded))).glow = None;
                 });
-                f.gap(12.0);
-                f.add(300.0, |ui, r| {
-                    let tr_r = r.inset(0.0, 4.0);
-                    ui.p.text(cur_txt, tr_r, TextStyle { size: 12.5, weight: 700, align: Align::Center, color: c.text, wrap: true });
+                f.gap(10.0);
+                f.add(260.0, |ui, r| {
+                    if let Some(sub) = sub_txt {
+                        let big_r = rect(r.x, r.y + 3.0, r.w, 19.0);
+                        let small_r = rect(r.x, r.y + 22.0, r.w, 14.0);
+                        ui.p.text(cur_txt, big_r, TextStyle { size: 13.5, weight: 800, align: Align::Center, color: c.text, wrap: false });
+                        ui.p.text(sub, small_r, TextStyle { size: 9.5, weight: 500, align: Align::Center, color: c.faint.alpha(0.75), wrap: false });
+                    } else {
+                        let tr_r = r.inset(0.0, 4.0);
+                        ui.p.text(cur_txt, tr_r, TextStyle { size: 13.5, weight: 800, align: Align::Center, color: c.text, wrap: true });
+                    }
                     ui.spot(r, "Expanded lyrics", 10.0, Act::Set(std::rc::Rc::new(|cfg| cfg.home.lyrics_view = zuno_core::config::LyricsView::Expanded))).glow = None;
                 });
-                f.gap(14.0);
+                f.gap(6.0);
+                use zuno_platform::media::Cmd;
+                f.add(26.0, |ui, r| {
+                    if t.can_prev {
+                        ui.icon_button(r.center(26.0, 26.0), g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
+                    }
+                });
+                f.gap(2.0);
+                f.add(28.0, |ui, r| {
+                    let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+                    ui.icon_button(r.center(28.0, 28.0), gl, l, Act::Media(Cmd::Toggle));
+                });
+                f.gap(2.0);
+                f.add(26.0, |ui, r| {
+                    if t.can_next {
+                        ui.icon_button(r.center(26.0, 26.0), g::NEXT, tr("Next"), Act::Media(Cmd::Next));
+                    }
+                });
+                f.gap(10.0);
                 return;
             }
             f.gap(8.0);
