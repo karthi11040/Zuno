@@ -320,6 +320,7 @@ pub enum Act {
 #[derive(Clone, Debug, PartialEq)]
 pub enum IconRef {
     Glyph(char),
+    Google,
     App(String),
     File(String),
 }

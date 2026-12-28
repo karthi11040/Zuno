@@ -349,6 +349,7 @@ impl App {
         a.build()?;
         a.take_over();
         if !run.trial && !run.hands_off {
+            crate::install::ensure_registered();
             win::hotkeys(a.host, crate::hotkeys::all(&a.st.cfg).iter().map(|k| k.0));
         }
         // Everything else arrives while the bar is already there.
@@ -357,6 +358,7 @@ impl App {
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         os::wallpaper::watch(a.link.post(|()| Msg::WallpaperChanged));
         a.refresh_apps();
+        os::files::warm_index();
         a.check_wallpaper(true);
         a.power();
         let now = Instant::now();

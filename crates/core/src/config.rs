@@ -239,6 +239,14 @@ impl Bar {
     pub const ICON_SIZE_MAX: f32 = 32.0;
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LyricsView {
+    Compact,
+    #[default]
+    Expanded,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Home {
@@ -250,6 +258,8 @@ pub struct Home {
     pub calendar: bool,
     /// Words in time with the music; asks lrclib.net for them by title and artist.
     pub lyrics: bool,
+    /// How synced lyrics appear in the Dynamic Notch / Pill.
+    pub lyrics_view: LyricsView,
     pub focus_minutes: i64,
 }
 
@@ -401,7 +411,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, lyrics: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, lyrics: true, lyrics_view: LyricsView::Expanded, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {

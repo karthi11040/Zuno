@@ -295,6 +295,14 @@ pub fn files(link: &Link, query: String) {
             let more = os::files::elsewhere(&query, MAX - hits.len());
             if !more.is_empty() && current() {
                 hits.extend(more);
+                link.send(Msg::Files(query.clone(), hits.clone()));
+            }
+        }
+        if hits.len() < MAX && current() {
+            let seen: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
+            let walked = os::files::walk_drives(&query, MAX - hits.len(), &seen, &current);
+            if !walked.is_empty() && current() {
+                hits.extend(walked);
                 link.send(Msg::Files(query, hits));
             }
         }

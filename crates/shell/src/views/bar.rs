@@ -88,10 +88,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State, sh: &Shared) -> f32 {
     if st.pill() == Pill::Media && st.cfg.home.lyrics && !st.lyrics.1.is_empty() {
+        if st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded && st.cfg.split() {
+            return 154.0;
+        }
         if let Some(line) = st.track.as_ref().and_then(|t| zuno_core::lyrics::at(&st.lyrics.1, t.now())) {
-            let lh = sh.measure(line, 11.5, 600, Some(253.5)).1.ceil();
-            if lh > 17.0 {
-                return (PILL_H + (lh - 16.0).min(30.0)).ceil();
+            let lh = sh.measure(line, 12.0, 600, Some(300.0)).1.ceil();
+            if lh > 18.0 {
+                return (PILL_H + (lh - 16.0).min(28.0)).ceil();
             }
         }
     }
@@ -1126,6 +1129,93 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Media => {
             let Some(t) = &st.track else { return };
+            let words = st.cfg.home.lyrics && !st.lyrics.1.is_empty();
+            let tint = music_color(st);
+            if words && st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded && st.cfg.split() {
+                // Split expanded lyrics notch: player controls left, vertical divider, synced lyrics right.
+                let (prev_l, cur_l, next_l) = zuno_core::lyrics::window(&st.lyrics.1, t.now());
+                let cur_txt = cur_l.unwrap_or("♪");
+                let total_w = 500.0;
+                f.add(total_w, |ui, area| {
+                    let a = area.inset(16.0, 12.0);
+                    let mut left = rect(a.x, a.y, 212.0, a.h);
+                    // Top row: album art + title/artist
+                    let mut top = left.cut_top(54.0);
+                    let art = top.cut_left(52.0).center(50.0, 50.0);
+                    match &st.cover {
+                        Some(k) => ui.p.image(&k.1, art, 10.0, 1.0),
+                        None => ui.picture(&IconRef::App(t.app.clone()), art),
+                    }
+                    top.cut_left(12.0);
+                    ui.text(&t.title, rect(top.x, top.y + 8.0, top.w, 20.0), 14.0, 600, c.text);
+                    ui.text(&t.artist, rect(top.x, top.y + 28.0, top.w, 16.0), 11.5, 400, c.dim);
+                    // Progress bar with elapsed and remaining time
+                    let mut prog = left.cut_top(24.0);
+                    left.cut_top(6.0);
+                    if t.duration > 0.0 {
+                        let now = t.now();
+                        let rem = (t.duration - now).max(0.0) as i64;
+                        ui.text(&countdown(now as i64), prog.cut_left(38.0), 10.5, 400, c.dim);
+                        ui.right(&format!("-{}", countdown(rem)), prog.cut_right(42.0), 10.5, 400, c.dim);
+                        let bar = rect(prog.x + 4.0, prog.cy() - 2.0, (prog.w - 8.0).max(12.0), 4.0);
+                        ui.p.fill(bar, 2.0, c.track);
+                        let v = (now / t.duration).clamp(0.0, 1.0) as f32;
+                        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+                    }
+                    // Bottom transport controls + Compact/Expanded toggle button
+                    use zuno_platform::media::Cmd;
+                    let btns = left.cut_top(32.0).columns(4, 6.0);
+                    if let [b_ly, b_prev, b_play, b_next] = btns[..] {
+                        ui.icon_button(b_ly.center(28.0, 28.0), g::TEXT, "Compact lyrics", Act::Set(std::rc::Rc::new(|cfg| cfg.home.lyrics_view = zuno_core::config::LyricsView::Compact)));
+                        if t.can_prev {
+                            ui.icon_button(b_prev.center(28.0, 28.0), g::PREV, tr("Previous"), Act::Media(Cmd::Prev));
+                        }
+                        let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+                        ui.icon_button(b_play.center(32.0, 32.0), gl, l, Act::Media(Cmd::Toggle));
+                        if t.can_next {
+                            ui.icon_button(b_next.center(28.0, 28.0), g::NEXT, tr("Next"), Act::Media(Cmd::Next));
+                        }
+                    }
+                    // Hairline vertical divider
+                    ui.p.fill(rect(a.x + 226.0, a.y + 8.0, 1.0, a.h - 16.0), 0.5, c.line);
+                    // Right side: previous (dim), current (bold bright wrapped), next (dim)
+                    let mut right = rect(a.x + 242.0, a.y + 4.0, a.w - 242.0, a.h - 8.0);
+                    let wave_row = right.cut_top(18.0);
+                    ui.out.wave = Some((rect(wave_row.right() - 26.0, wave_row.y, 26.0, 18.0), tint));
+                    let prev_r = right.cut_top(22.0);
+                    if let Some(p) = prev_l {
+                        ui.text(p, prev_r, 12.0, 500, c.faint.alpha(0.75));
+                    }
+                    right.cut_top(4.0);
+                    let cur_r = right.cut_top(46.0);
+                    ui.p.text(cur_txt, cur_r, TextStyle { size: 14.5, weight: 700, align: Align::Left, color: c.text, wrap: true });
+                    right.cut_top(4.0);
+                    if let Some(n) = next_l {
+                        ui.text(n, right, 12.0, 500, c.faint.alpha(0.75));
+                    }
+                });
+                return;
+            }
+            if words && st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Compact && st.cfg.split() {
+                // Compact lyrics strip: album art + centered active bold lyric line only.
+                let cur_txt = zuno_core::lyrics::at(&st.lyrics.1, t.now()).unwrap_or(&t.title);
+                f.gap(10.0);
+                f.add(28.0, |ui, r| {
+                    let r = r.center(28.0, 28.0);
+                    match &st.cover {
+                        Some(k) => ui.p.image(&k.1, r, 7.0, 1.0),
+                        None => ui.picture(&IconRef::App(t.app.clone()), r),
+                    }
+                });
+                f.gap(12.0);
+                f.add(300.0, |ui, r| {
+                    let tr_r = r.inset(0.0, 4.0);
+                    ui.p.text(cur_txt, tr_r, TextStyle { size: 12.5, weight: 700, align: Align::Center, color: c.text, wrap: true });
+                    ui.spot(r, "Expanded lyrics", 10.0, Act::Set(std::rc::Rc::new(|cfg| cfg.home.lyrics_view = zuno_core::config::LyricsView::Expanded))).glow = None;
+                });
+                f.gap(14.0);
+                return;
+            }
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
@@ -1137,9 +1227,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(10.0);
             let w = f.sh.measure(&t.title, 13.0, 600, None).0.max(f.sh.measure(&t.artist, 11.5, 400, None).0).ceil() + 2.0;
             // With lyrics the width stays put, or the pill would twitch at every line.
-            let words = st.cfg.home.lyrics && !st.lyrics.1.is_empty();
             let shown = if words { 260.0 } else { w.clamp(60.0, 210.0) };
-            let tint = music_color(st);
             f.add(shown, |ui, r| {
                 let full = ui.p.measure(&t.title, 13.0, 600);
                 let sung = words.then(|| zuno_core::lyrics::at(&st.lyrics.1, t.now())).flatten();

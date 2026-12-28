@@ -620,3 +620,4 @@ Click to connect = Cliquer pour connecter
 More opaque = Plus opaque
 More transparent = Plus transparent
 No photos yet = Aucune photo pour le moment
+Lyrics view = Affichage des paroles

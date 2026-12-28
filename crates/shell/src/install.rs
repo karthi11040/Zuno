@@ -114,6 +114,37 @@ pub fn refresh() {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
 }
 
+/// Automatically register Zuno in Windows *Settings → Apps → Installed apps* for the current user
+/// so even a standalone double-clicked `zuno.exe` shows up and can be uninstalled cleanly on any PC.
+pub fn ensure_registered() {
+    let current = exe();
+    if !current.is_file() {
+        return;
+    }
+    let path = current.to_string_lossy();
+    let dir = current.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let size = current.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
+    let uninstall_cmd = format!("\"{path}\" --uninstall");
+    if util::reg_text(HKEY_CURRENT_USER, REMOVE, "UninstallString").as_deref() == Some(uninstall_cmd.as_str())
+        && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))
+    {
+        return;
+    }
+    for (k, v) in [
+        ("DisplayName", APP),
+        ("DisplayVersion", env!("CARGO_PKG_VERSION")),
+        ("Publisher", env!("CARGO_PKG_AUTHORS")),
+        ("DisplayIcon", &path),
+        ("InstallLocation", &dir),
+        ("UninstallString", &uninstall_cmd),
+    ] {
+        let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v);
+    }
+    for (k, v) in [("EstimatedSize", size), ("NoModify", 1), ("NoRepair", 1)] {
+        let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, k, v);
+    }
+}
+
 /// Undo all of it. Settings and lists are deleted only when the user says so.
 pub fn uninstall() -> Done {
     let ask = |text: &str, kind| unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(APP), kind | MB_SETFOREGROUND) };

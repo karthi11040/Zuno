@@ -16,14 +16,16 @@ pub const BIG: &str = "big:";
 pub fn maker(name: &str) -> Option<std::rc::Rc<zuno_compose::Bitmap>> {
     use zuno_compose::Bitmap;
     thread_local! {
-        static MARKS: [std::rc::Rc<Bitmap>; 2] = [
+        static MARKS: [std::rc::Rc<Bitmap>; 3] = [
             Bitmap::new(64, 64, include_bytes!("../res/claude.bgra").to_vec()),
             Bitmap::new(64, 64, include_bytes!("../res/codex.bgra").to_vec()),
+            Bitmap::new(64, 64, include_bytes!("../res/google.bgra").to_vec()),
         ];
     }
     let i = match name {
         "Claude" => 0,
         "Codex" => 1,
+        "Google" => 2,
         _ => return None,
     };
     MARKS.with(|m| Some(m[i].clone()))

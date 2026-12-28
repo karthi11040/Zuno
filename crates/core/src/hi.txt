@@ -620,3 +620,4 @@ Click to connect = कनेक्ट करने के लिए क्लि
 More opaque = अधिक अपारदर्शी
 More transparent = अधिक पारदर्शी
 No photos yet = अभी कोई फ़ोटो नहीं
+Lyrics view = लिरिक्स दृश्य

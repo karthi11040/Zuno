@@ -333,6 +333,9 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What the pill opens"));
             l.toggle(tr("Music"), "", cfg.home.media, |c| c.home.media ^= true);
             l.toggle(tr("Song lyrics"), tr("Asks lrclib.net by title and artist"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
+            if cfg.home.lyrics {
+                l.pick(tr("Lyrics view"), "", picks!(cfg.home.lyrics_view, home.lyrics_view; "Compact" => LyricsView::Compact, "Expanded" => LyricsView::Expanded));
+            }
             l.toggle(tr("Timer and focus"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Remembers what you copied"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
@@ -362,6 +365,9 @@ fn rows(l: &mut List, p: Page) {
             });
             l.pick(tr("Open the notch"), "", picks!(cfg.general.notch_hover, general.notch_hover; tr("On click") => false, tr("On hover") => true));
             l.toggle(tr("Song lyrics"), tr("Asks lrclib.net by title and artist"), cfg.home.lyrics, |c| c.home.lyrics ^= true);
+            if cfg.home.lyrics {
+                l.pick(tr("Lyrics view"), "", picks!(cfg.home.lyrics_view, home.lyrics_view; "Compact" => LyricsView::Compact, "Expanded" => LyricsView::Expanded));
+            }
             l.toggle(tr("Show notifications in pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Device and power alerts"), tr("Plugging in, pulling out, charger, connections and updates"), cfg.alerts.devices, |c| c.alerts.devices ^= true);
             l.toggle(tr("Battery ring in the notch"), "", cfg.alerts.battery_ring, |c| c.alerts.battery_ring ^= true);

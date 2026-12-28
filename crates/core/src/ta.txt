@@ -620,3 +620,4 @@ Click to connect = இணைக்க கிளிக் செய்க
 More opaque = அதிக ஒளிபுகாநிலை
 More transparent = அதிக வெளிப்படைத்தன்மை
 No photos yet = இன்னும் புகைப்படங்கள் இல்லை
+Lyrics view = பாடல் வரிகள் காட்சி

@@ -161,7 +161,8 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
     }
     let e = st.cfg.search.engine;
-    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
+    let icon = if e == zuno_core::config::Engine::Google { IconRef::Google } else { IconRef::Glyph(g::GLOBE) };
+    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), icon, tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
     v
 }

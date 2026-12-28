@@ -619,3 +619,4 @@ Click to connect = Kliknij, aby połączyć
 More opaque = Bardziej nieprzezroczyste
 More transparent = Bardziej przezroczyste
 No photos yet = Brak zdjęć
+Lyrics view = Widok tekstu
