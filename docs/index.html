@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zuno — Native Glass Shell &amp; Dynamic Notch for Windows 11</title>
+  <meta name="description" content="A fast, native Rust shell for Windows 11: frosted top menu bar with Dynamic Notch, auto-aligned widgets, floating dock, desktop widgets, synced lyrics, and desktop groups.">
+  <link rel="icon" type="image/png" href="images/zuno-logo.png">
+  <style>
+    :root {
+      --bg: #0b0d14;
+      --surface: rgba(255, 255, 255, 0.055);
+      --surface-hover: rgba(255, 255, 255, 0.09);
+      --border: rgba(255, 255, 255, 0.11);
+      --text: #f5f6fa;
+      --dim: rgba(245, 246, 250, 0.70);
+      --faint: rgba(245, 246, 250, 0.48);
+      --accent: #8b7cf6;
+      --accent-2: #60a5fa;
+      --good: #4ade80;
+      --radius: 20px;
+      --max: 1140px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(900px 520px at 15% -5%, rgba(139, 124, 246, 0.24), transparent 65%),
+        radial-gradient(760px 460px at 85% 5%, rgba(96, 165, 250, 0.18), transparent 65%),
+        radial-gradient(900px 600px at 50% 100%, rgba(139, 124, 246, 0.12), transparent 65%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; height: auto; }
+
+    .container {
+      width: min(100% - 32px, var(--max));
+      margin: 0 auto;
+    }
+
+    /* Top Nav */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(18px) saturate(140%);
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      background: rgba(11, 13, 20, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 62px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: -0.01em;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.92rem;
+      color: var(--dim);
+    }
+    .nav-links a:hover { color: var(--text); }
+    .nav-cta {
+      padding: 7px 14px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff !important;
+      font-weight: 600;
+      font-size: 0.88rem;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .nav-cta:hover { transform: translateY(-1px); opacity: 0.94; }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 40px;
+      text-align: center;
+    }
+    .hero-logo {
+      width: 92px;
+      height: 92px;
+      margin: 0 auto 20px;
+      border-radius: 22px;
+      box-shadow: 0 18px 48px rgba(139, 124, 246, 0.35);
+    }
+    .pill-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--dim);
+      margin-bottom: 18px;
+    }
+    .pill-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--good);
+      box-shadow: 0 0 10px var(--good);
+    }
+    h1 {
+      font-size: clamp(2.4rem, 5.2vw, 4rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.08;
+      margin-bottom: 16px;
+    }
+    .grad {
+      background: linear-gradient(135deg, #ffffff 10%, #c4b5fd 55%, #93c5fd 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero-sub {
+      max-width: 720px;
+      margin: 0 auto 28px;
+      font-size: clamp(1rem, 1.8vw, 1.18rem);
+      color: var(--dim);
+    }
+    .hero-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 38px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 13px 22px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 0.96rem;
+      border: 1px solid var(--border);
+      transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 10px 28px rgba(109, 92, 246, 0.35);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+    }
+    .btn-secondary:hover { background: var(--surface-hover); }
+
+    .hero-frame {
+      border-radius: var(--radius);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+    }
+    .hero-meta {
+      margin-top: 16px;
+      font-size: 0.86rem;
+      color: var(--faint);
+    }
+
+    /* Sections */
+    section {
+      padding: 64px 0 0;
+    }
+    .section-head {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    .section-head h2 {
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+    .section-head p {
+      color: var(--dim);
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    /* Glass Cards & Grids */
+    .grid {
+      display: grid;
+      gap: 16px;
+    }
+    .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      backdrop-filter: blur(12px);
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      background: var(--surface-hover);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+    .card h3 {
+      font-size: 1rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .card p {
+      font-size: 0.9rem;
+      color: var(--dim);
+    }
+
+    .shot {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    .shot-label {
+      padding: 10px 14px;
+      font-size: 0.86rem;
+      font-weight: 600;
+      text-align: center;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--text);
+    }
+    .shot img {
+      width: 100%;
+      object-fit: cover;
+    }
+
+    .stack { display: grid; gap: 14px; }
+    .dock-strip { max-width: 780px; margin: 0 auto; }
+
+    /* Stats & CLI */
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 16px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+    th {
+      color: var(--faint);
+      font-weight: 600;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    tr:last-child td { border-bottom: none; }
+    code, pre {
+      font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+    pre {
+      background: rgba(0, 0, 0, 0.42);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      overflow-x: auto;
+      font-size: 0.86rem;
+      color: #e2e8f0;
+      line-height: 1.65;
+    }
+    kbd {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 6px;
+      font-size: 0.78rem;
+      font-family: inherit;
+      background: rgba(255, 255, 255, 0.10);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--text);
+    }
+
+    /* Footer */
+    footer {
+      margin-top: 72px;
+      padding: 28px 0 42px;
+      border-top: 1px solid var(--border);
+      color: var(--faint);
+      font-size: 0.88rem;
+      text-align: center;
+    }
+    footer a {
+      color: var(--dim);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    footer a:hover { color: var(--text); }
+
+    @media (max-width: 900px) {
+      .cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
+      .nav-links a:not(.nav-cta) { display: none; }
+      .cols-2, .cols-3, .cols-4 { grid-template-columns: 1fr; }
+      .hero { padding-top: 42px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a href="#" class="brand">
+        <img src="images/zuno-logo.png" alt="Zuno logo">
+        <span>Zuno</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#topbar">Top Bar &amp; Notch</a>
+        <a href="#widgets">Widgets</a>
+        <a href="#desktop">Desktop Groups</a>
+        <a href="#settings">Settings</a>
+        <a href="#specs">Performance</a>
+        <a class="nav-cta" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">Download v1.0.0</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Hero -->
+    <section class="hero" style="padding-top: 64px;">
+      <img src="images/zuno-logo.png" alt="Zuno logo" class="hero-logo">
+      <div class="pill-badge">
+        <span class="dot"></span>
+        <span>v1.0.0 · Native Rust Shell for Windows 11 (x64)</span>
+      </div>
+      <h1><span class="grad">Zuno</span></h1>
+      <p class="hero-sub">
+        A fast, native shell for Windows 11: frosted top menu bar with curved Dynamic Notch,
+        auto-aligned live widgets, floating glass dock, synced lyrics, desktop widgets, and desktop groups.
+        No browser engine. No background service. No account.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/karthi11040/Zuno/releases/latest/download/zuno.exe">
+          ⬇ Download zuno.exe (4.13 MB)
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/karthi11040/Zuno/releases/tag/v1.0.0">
+          Release Notes
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/karthi11040/Zuno">
+          GitHub Repository
+        </a>
+      </div>
+      <div class="hero-frame">
+        <img src="images/mac-desktop.png" alt="Zuno desktop with top menu bar, Dynamic Notch, auto-aligned widgets, bottom dock, Clock, Calendar, System, Weather, Sticky Notes, and Desktop Group">
+      </div>
+      <p class="hero-meta">
+        Single standalone executable · ~24–31 MB idle working set after auto-trim · Free &amp; open source (GPL-3.0)
+      </p>
+    </section>
+
+    <!-- Highlights -->
+    <section>
+      <div class="grid cols-3">
+        <div class="card">
+          <h3>Top Bar &amp; Dynamic Notch</h3>
+          <p>Windows mark, active app name, menus, curved black Notch with sunrise greeting, battery ring, live media controls, and auto-aligned widgets.</p>
+        </div>
+        <div class="card">
+          <h3>Fast Synced Lyrics</h3>
+          <p>Fetches timed lyrics via <code>lrclib.net</code> with multi-timestamp LRC support, tight playback sync, and automatic multi-line wrapping in the Notch &amp; Home panel.</p>
+        </div>
+        <div class="card">
+          <h3>Smart Bluetooth &amp; Wi-Fi</h3>
+          <p>Click paired Bluetooth devices to connect, explicit Disconnect buttons, Refresh actions, and live top-bar device icons (Earbuds, Speaker, Headphones).</p>
+        </div>
+        <div class="card">
+          <h3>Battery &amp; Wallpaper Sync</h3>
+          <p>Charging bolt, plug/full-charge indicator, yellow low-battery warning, and zero-idle OS watchers for instant wallpaper &amp; Windows accent colour sync.</p>
+        </div>
+        <div class="card">
+          <h3>Desktop Groups &amp; Widgets</h3>
+          <p>6 Clock &amp; Date themes, 4 Calendar styles, 4 System monitor styles, 4 Studio Photo frames with per-photo delete, and per-widget opacity controls.</p>
+        </div>
+        <div class="card">
+          <h3>Safe &amp; Lightweight</h3>
+          <p>Guard process always restores the Windows taskbar on quit or crash. Automatic heap, working-set, and Direct2D/DXGI trimming keeps memory low.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Top Bar, Notch & Dock -->
+    <section id="topbar">
+      <div class="section-head">
+        <h2>Top Menu Bar, Dynamic Notch &amp; Dock</h2>
+        <p>Enabled widgets auto-align around the Notch without overlapping menus, non-fullscreen windows clamp below the top bar, and the hidden dock wakes instantly on bottom edge hover.</p>
+      </div>
+      <div class="stack">
+        <div class="shot">
+          <div class="shot-label">Top Menu Bar &amp; Dynamic Notch Strip</div>
+          <img src="images/top-notch-strip.png" alt="Top menu bar and Dynamic Notch">
+        </div>
+        <div class="shot">
+          <div class="shot-label">All Enabled Top Widgets Auto-Aligned</div>
+          <img src="images/top-widgets-strip.png" alt="All enabled top widgets auto-aligned">
+        </div>
+        <div class="shot dock-strip">
+          <div class="shot-label">Floating Bottom App Dock Strip</div>
+          <img src="images/bottom-dock-strip.png" alt="Floating bottom app dock">
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top: 16px;">
+        <div class="shot">
+          <div class="shot-label">Dynamic Notch — Active Media Controls</div>
+          <img src="images/mac-music.png" alt="Active media controls inside the Zuno Notch">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Classic Bottom Bar Islands Layout</div>
+          <img src="images/bottom-bar.png" alt="Classic bottom bar islands layout">
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Bar Widgets -->
+    <section id="widgets">
+      <div class="section-head">
+        <h2>Live Bar Widgets &amp; Panels</h2>
+        <p>Toggle, reorder, and drag islands across the bar. Click any island for its rich live panel.</p>
+      </div>
+      <div class="grid cols-4">
+        <div class="shot">
+          <div class="shot-label">Memory &amp; Top Processes</div>
+          <img src="images/widget-memory.png" alt="Memory panel and top processes">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Network Traffic &amp; Ports</div>
+          <img src="images/widget-network.png" alt="Network traffic charts and listening ports">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Disks &amp; Storage</div>
+          <img src="images/widget-disk.png" alt="Disks usage and Storage Sense">
+        </div>
+        <div class="shot">
+          <div class="shot-label">AI Plan Limits</div>
+          <img src="images/widget-ai.png" alt="AI plan limits panel">
+        </div>
+        <div class="shot">
+          <div class="shot-label">GitHub Contributions</div>
+          <img src="images/widget-github.png" alt="GitHub contribution graph panel">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Screen Time</div>
+          <img src="images/widget-screentime.png" alt="Screen time chart and per-app totals">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Month Calendar &amp; To-Do</div>
+          <img src="images/month-calendar.png" alt="Month calendar and to-do panel">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Quick Settings &amp; Tray</div>
+          <img src="images/quick-settings.png" alt="Quick settings panel">
+        </div>
+      </div>
+    </section>
+
+    <!-- Desktop Widgets & Groups -->
+    <section id="desktop">
+      <div class="section-head">
+        <h2>Desktop Widgets &amp; Groups</h2>
+        <p>Glass panels anchored directly on the desktop layer below open windows, with magnetic edge snapping, custom themes, responsive compression, and opacity controls.</p>
+      </div>
+      <div class="grid cols-3">
+        <div class="shot">
+          <div class="shot-label">Clock Widget (6 Themes)</div>
+          <img src="images/zone-clock.png" alt="Clock desktop widget">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Calendar Widget (4 Themes)</div>
+          <img src="images/zone-calendar.png" alt="Calendar desktop widget">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Sticky Notes / To-Do Widget</div>
+          <img src="images/zone-todo.png" alt="Sticky notes and To-Do widget">
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top: 16px;">
+        <div class="shot">
+          <div class="shot-label">Desktop Group</div>
+          <img src="images/desktop-group.png" alt="Desktop Group container">
+        </div>
+        <div class="shot">
+          <div class="shot-label">System Monitor Widget (4 Themes)</div>
+          <img src="images/zone-system.png" alt="System monitor desktop widget">
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings & Themes -->
+    <section id="settings">
+      <div class="section-head">
+        <h2>Settings &amp; Themes</h2>
+        <p>Dark, light, and Windows-matched themes with live blur, wallpaper glass, custom fonts, 4 sizes, and 7 languages (English, Polish, Spanish, French, German, Hindi, Tamil).</p>
+      </div>
+      <div class="grid cols-3">
+        <div class="shot">
+          <div class="shot-label">Settings — Bar &amp; Islands</div>
+          <img src="images/settings-bar.png" alt="Settings - Bar and Islands">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Settings — Dynamic Notch</div>
+          <img src="images/settings-notch.png" alt="Settings - Notch">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Settings — Desktop Groups</div>
+          <img src="images/settings-groups.png" alt="Settings - Desktop groups">
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top: 16px;">
+        <div class="shot">
+          <div class="shot-label">Settings — General</div>
+          <img src="images/settings-general.png" alt="Settings - General">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Settings — AI Limits</div>
+          <img src="images/settings-ai.png" alt="Settings - AI limits">
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top: 16px;">
+        <div class="shot">
+          <div class="shot-label">Dark Theme — Quick Settings, Home &amp; Start</div>
+          <img src="images/dark.jpg" alt="Dark theme">
+        </div>
+        <div class="shot">
+          <div class="shot-label">Light Theme — Weather, Home &amp; Start</div>
+          <img src="images/light.jpg" alt="Light theme">
+        </div>
+      </div>
+    </section>
+
+    <!-- Specs & CLI -->
+    <section id="specs">
+      <div class="section-head">
+        <h2>Performance &amp; Usage</h2>
+        <p>Measured on AMD Ryzen 5 3550H (Radeon Vega 8 + GTX 1650), 16 GB RAM (13.9 GB usable), Windows 11 Home Single Language build 26300 (x64).</p>
+      </div>
+      <div class="grid cols-2">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Metric</th><th>Value</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Standalone binary</td><td>4.13 MB (<code>zuno.exe</code>)</td></tr>
+              <tr><td>Idle working set (after trim)</td><td>~24–31 MB</td></tr>
+              <tr><td>Guard process</td><td>~0.2–0.3 MB WS (~2.2 MB private)</td></tr>
+              <tr><td>Background trimming</td><td>Auto heap + WS + D2D/DXGI cleanup every 90 s idle</td></tr>
+              <tr><td>Shortcuts</td><td><kbd>Win</kbd>+<kbd>S</kbd>, <kbd>Win</kbd>+<kbd>A</kbd>, <kbd>Win</kbd>+<kbd>V</kbd>, <kbd>Alt</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+Letter</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <pre>zuno.exe              start, or open settings of running copy
+zuno.exe --try        run beside the Windows taskbar
+zuno.exe --install    copy to your programs with shortcut
+zuno.exe --quit       end the running copy
+zuno.exe --restore    bring the Windows taskbar back
+zuno.exe --uninstall  remove the installed copy
+zuno.exe --version    print the version</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p>
+        Inspired by <a href="https://github.com/fursonek/smooth">github.com/fursonek/smooth</a> ·
+        Weather data by <a href="https://open-meteo.com">Open-Meteo</a> (CC BY 4.0) ·
+        Free software under <a href="https://github.com/karthi11040/Zuno/blob/main/LICENSE">GPL-3.0</a>
+      </p>
+      <p style="margin-top: 6px;">
+        Zuno is an independent project, not affiliated with or endorsed by Microsoft. Windows is a trademark of Microsoft.
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
