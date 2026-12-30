@@ -16,7 +16,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "genie-gpu"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "windows",
 ]
@@ -358,7 +358,7 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zuno-compose"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "windows",
  "windows-core",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "zuno-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -379,11 +379,11 @@ dependencies = [
 
 [[package]]
 name = "zuno-motion"
-version = "1.0.0"
+version = "1.0.1"
 
 [[package]]
 name = "zuno-platform"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "windows",
  "windows-collections",
@@ -393,14 +393,14 @@ dependencies = [
 
 [[package]]
 name = "zuno-shapes"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "zuno-shell"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "genie-gpu",
  "serde_json",
