@@ -237,6 +237,25 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Type Unicode text into the foreground window without touching the clipboard.
+pub fn type_text(text: &str) {
+    let mut inputs = Vec::with_capacity(text.len() * 2);
+    for u in text.encode_utf16() {
+        inputs.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: u, dwFlags: KEYEVENTF_UNICODE, dwExtraInfo: OURS, ..Default::default() } } });
+        inputs.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wScan: u, dwFlags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, dwExtraInfo: OURS, ..Default::default() } } });
+    }
+    if !inputs.is_empty() {
+        unsafe {
+            SendInput(&inputs, size_of::<INPUT>() as i32);
+        }
+    }
+}
+/// Press Enter in the foreground window.
+pub fn send_enter() {
+    unsafe {
+        SendInput(&[press(VK_RETURN, false), press(VK_RETURN, true)], size_of::<INPUT>() as i32);
+    }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)

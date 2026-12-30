@@ -352,6 +352,56 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::NoteReplyToggle(id) => {
+                let mut opened = false;
+                if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.id == id) {
+                    t.reply_open = !t.reply_open;
+                    opened = t.reply_open;
+                    t.until = Instant::now() + Duration::from_secs(if opened { 60 } else { self.st.cfg.alerts.seconds as u64 });
+                }
+                if opened {
+                    self.set_field(Some(Field::NoteReply));
+                    if let Some(h) = self.screens.first().map(|s| s.input) {
+                        crate::win::focus(h);
+                    }
+                } else if self.st.field == Some(Field::NoteReply) {
+                    self.set_field(None);
+                }
+                self.dirty |= topic::NOTES | topic::EDIT;
+            }
+            Act::NoteReplySend(id, text) => {
+                let msg = text.unwrap_or_else(|| self.st.draft(Field::NoteReply).trim().to_string());
+                if msg.is_empty() {
+                    return;
+                }
+                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                self.st.drafts.remove(&Field::NoteReply);
+                if self.st.field == Some(Field::NoteReply) {
+                    self.set_field(None);
+                }
+                self.dismiss(id);
+                if let Some(n) = note {
+                    let _ = zuno_platform::clipboard::write(self.link_host(), &zuno_platform::clipboard::Clip::Text(msg.clone()));
+                    match &n.link {
+                        Some(l) => self.act(Act::Url(l.clone()), at),
+                        None if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
+                        _ => {}
+                    }
+                    let reply = msg.clone();
+                    let our_win = self.screens.first().map(|s| s.input).unwrap_or(0);
+                    let our_show = self.screens.first().map(|s| s.show).unwrap_or(0);
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(450));
+                        let fg = zuno_platform::wins::foreground();
+                        if fg != 0 && fg != our_win && fg != our_show {
+                            zuno_platform::keys::type_text(&reply);
+                            std::thread::sleep(Duration::from_millis(60));
+                            zuno_platform::keys::send_enter();
+                        }
+                    });
+                    self.say(&format!("{}: {}", tr("Replied"), if n.title.is_empty() { &n.app } else { &n.title }), &msg);
+                }
+            }
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -846,6 +896,11 @@ impl App {
             // Enter is a new line there, handled with the other keys.
             Field::Note => {}
             Field::Settings => {}
+            Field::NoteReply => {
+                if let Some(id) = self.st.toast.as_ref().map(|t| t.note.id) {
+                    self.act(Act::NoteReplySend(id, None), self.keyboard());
+                }
+            }
             Field::ClipEdit => {
                 let text = self.st.draft(Field::ClipEdit).to_string();
                 if !text.trim().is_empty() {

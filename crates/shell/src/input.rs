@@ -796,7 +796,7 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+        if self.shown.panel.is_none() && self.shown.menu.is_none() && self.st.field != Some(Field::NoteReply) {
             return;
         }
         let menu = self.shown.menu.is_some();
@@ -813,6 +813,15 @@ impl App {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
+                    }
+                    Some(Field::NoteReply) => {
+                        if let Some(t) = self.st.toast.as_mut() {
+                            t.reply_open = false;
+                            t.until = Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+                        }
+                        self.st.drafts.remove(&Field::NoteReply);
+                        self.set_field(None);
+                        self.dirty |= topic::NOTES | topic::EDIT;
                     }
                     Some(Field::WifiPassword) => {
                         self.set_field(None);

@@ -295,6 +295,8 @@ pub struct Alerts {
     pub devices: bool,
     /// The battery as a ring in the pill, all the time.
     pub battery_ring: bool,
+    /// Show direct reply input and recommended quick-reply chips on message notifications.
+    pub quick_reply: bool,
     pub muted: Vec<String>,
 }
 
@@ -429,7 +431,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, shots: true, devices: true, battery_ring: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, shots: true, devices: true, battery_ring: true, quick_reply: true, muted: vec![] }
     }
 }
 impl Default for Games {

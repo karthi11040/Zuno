@@ -9,7 +9,7 @@ use std::time::Duration;
 use windows::core::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
-use zuno_core::toast::{face, lines, link, Face};
+use zuno_core::toast::{can_reply, face, lines, link, Face};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
@@ -23,6 +23,8 @@ pub struct Note {
     pub face: Option<Face>,
     /// Where a click leads, when the notification says so itself.
     pub link: Option<String>,
+    /// Whether the notification declares an inline text reply input.
+    pub can_reply: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -60,6 +62,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
             link: link(&xml),
+            can_reply: can_reply(&xml),
         });
     }
     Some(out)
@@ -87,6 +90,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
         link: None,
+        can_reply: false,
     })
 }
 

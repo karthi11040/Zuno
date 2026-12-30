@@ -99,10 +99,20 @@ pub fn pill_height(st: &State, sh: &Shared) -> f32 {
         }
     }
     match st.toast.as_ref().filter(|_| st.pill() == Pill::Toast) {
-        Some(t) => toast_text(sh, &t.note.title, &t.note.body).1 + 44.0,
+        Some(t) => {
+            let base = toast_text(sh, &t.note.title, &t.note.body).1 + 44.0;
+            if toast_can_reply(st, &t.note) {
+                base + if t.reply_open { 70.0 } else { 34.0 }
+            } else {
+                base
+            }
+        }
         None if st.cfg.split() && st.pill() == Pill::Idle => crate::layout::NOTCH_H,
         None => PILL_H,
     }
+}
+fn toast_can_reply(st: &State, n: &zuno_platform::notify::Note) -> bool {
+    st.cfg.alerts.quick_reply && n.id != 0 && (n.can_reply || zuno_core::toast::is_messaging_app(&n.aumid, &n.app))
 }
 /// How wide a notification's words are, and how high its whole body gets.
 fn toast_text(sh: &Shared, title: &str, body: &str) -> (f32, f32) {
@@ -1432,25 +1442,57 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(8.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, reply_open, .. }) = &st.toast else { return };
+            let replyable = toast_can_reply(st, n);
+            let reply_open = *reply_open && replyable;
+            let body = n.body.trim();
+            let (tw, high) = toast_text(f.sh, &n.title, body);
+            let w = if replyable { tw.max(336.0) } else { tw };
+            let head_h = high + 44.0;
             f.gap(16.0);
-            f.add(32.0, |ui, r| match zuno_core::color::Color::parse(&n.body) {
-                _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-                Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
-                None if n.app == zuno_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-                None => ui.p.icon(g::BELL, r, 20.0, c.dim),
+            f.add(32.0, |ui, r| {
+                let icon_r = rect(r.x, (r.y + (head_h - 34.0) * 0.5).max(r.y + 8.0), 34.0, 34.0);
+                match zuno_core::color::Color::parse(&n.body) {
+                    _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, icon_r),
+                    Some(picked) => ui.p.fill(rect(icon_r.x + 2.0, icon_r.y + 2.0, 30.0, 30.0), 9.0, picked),
+                    None if n.app == zuno_core::APP => super::welcome::mark(ui, rect(icon_r.x + 4.0, icon_r.y + 4.0, 26.0, 26.0)),
+                    None => ui.p.icon(g::BELL, icon_r, 20.0, c.dim),
+                }
             });
             f.gap(13.0);
-            let body = n.body.trim();
-            let (w, high) = toast_text(f.sh, &n.title, body);
             f.add(w, |ui, r| {
-                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, r.y + 11.0, r.w, 20.0), 13.5, 600, c.text);
+                let btn_reserve = if replyable { 64.0 } else { 32.0 };
+                let text_w = (r.w - btn_reserve).max(120.0);
+                ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, r.y + 11.0, text_w, 20.0), 13.5, 600, c.text);
                 let style = TextStyle { size: 12.5, weight: 400, align: Align::Left, color: c.dim, wrap: true };
-                ui.p.text(if body.is_empty() { &n.app } else { body }, rect(r.x, r.y + 31.0, r.w, high), style);
-            });
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.p.text(if body.is_empty() { &n.app } else { body }, rect(r.x, r.y + 31.0, text_w, high), style);
+                let close_r = rect(r.right() - 28.0, r.y + 10.0, 28.0, 28.0);
+                ui.icon_button(close_r, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                if replyable {
+                    let rep_r = rect(close_r.x - 32.0, r.y + 10.0, 28.0, 28.0);
+                    ui.icon_button(rep_r, g::REPLY, tr("Reply"), Act::NoteReplyToggle(n.id));
+                    let mut y = r.y + head_h - 4.0;
+                    if reply_open {
+                        let input_r = rect(r.x, y, r.w - 38.0, 28.0);
+                        ui.edit(input_r, Field::NoteReply, tr("Type a reply…"), 12.0);
+                        let send_r = rect(r.right() - 32.0, y, 28.0, 28.0);
+                        ui.p.fill(send_r, 8.0, c.accent);
+                        ui.icon_button(send_r, g::SEND, tr("Send"), Act::NoteReplySend(n.id, None));
+                        y += 35.0;
+                    }
+                    let mut x = r.x;
+                    for &s in zuno_core::toast::quick_replies(&n.title, body) {
+                        let cw = (ui.p.measure(s, 11.5, 600) + 18.0).ceil();
+                        if x + cw > r.right() + 1.0 && x > r.x {
+                            break;
+                        }
+                        let chip = rect(x, y, cw, 24.0);
+                        ui.p.fill(chip, 12.0, c.track);
+                        ui.spot(chip, s, 12.0, Act::NoteReplySend(n.id, Some(s.to_string())));
+                        ui.center(s, chip, 11.5, 600, c.text);
+                        x += cw + 6.0;
+                    }
+                }
             });
             f.gap(12.0);
         }

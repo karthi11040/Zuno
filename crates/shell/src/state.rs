@@ -145,6 +145,8 @@ pub enum Field {
     ClipEdit,
     /// Filter settings pages and features.
     Settings,
+    /// Inline quick-reply input inside a top notification toast.
+    NoteReply,
     Notes,
     /// The text of the note that is open.
     Note,
@@ -232,6 +234,10 @@ pub enum Act {
     TodoDelete(usize),
     NoteOpen(u32),
     NoteDismiss(u32),
+    /// Show or hide the inline reply input on the active toast notification.
+    NoteReplyToggle(u32),
+    /// Send a reply to the notification (either a quick-reply chip or `Field::NoteReply`).
+    NoteReplySend(u32, Option<String>),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -371,6 +377,8 @@ pub struct Toast {
     pub until: Instant,
     /// Where a click leads.
     pub to: To,
+    /// Whether the inline reply text box is open.
+    pub reply_open: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum To {

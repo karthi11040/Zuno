@@ -61,6 +61,80 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// Whether the notification offers an inline text reply in its `<actions>`.
+pub fn can_reply(xml: &str) -> bool {
+    let Some(start) = xml.find("<actions") else { return false };
+    let mut rest = &xml[start..];
+    while let Some(i) = rest.find("<input") {
+        rest = &rest[i + 6..];
+        let Some(end) = end_of_tag(rest) else { break };
+        let tag = &rest[..end];
+        rest = &rest[end + 1..];
+        if !tag.is_empty() && !tag.starts_with(char::is_whitespace) {
+            continue;
+        }
+        if attr(tag, "type").is_some_and(|t| t.eq_ignore_ascii_case("text")) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the sender looks like a messaging app where quick replies make sense even when
+/// Windows omits `<actions>` (for example from the fallback API or certain desktop builds).
+pub fn is_messaging_app(aumid: &str, app: &str) -> bool {
+    let a = aumid.to_ascii_lowercase();
+    let n = app.to_ascii_lowercase();
+    const KNOWN: &[&str] = &[
+        "whatsapp",
+        "telegram",
+        "discord",
+        "signal",
+        "teams",
+        "messenger",
+        "slack",
+        "instagram",
+        "skype",
+        "messages",
+        "yourphone",
+        "phonelink",
+        "phone link",
+        "snapchat",
+        "wechat",
+        "viber",
+        "line",
+        "zapfast",
+    ];
+    KNOWN.iter().any(|k| a.contains(k) || n.contains(k))
+}
+
+/// Short recommended replies for a basic message notification.
+pub fn quick_replies(title: &str, body: &str) -> &'static [&'static str] {
+    let text = format!("{} {}", title, body).to_ascii_lowercase();
+    let body_low = body.to_ascii_lowercase();
+    let has_phrase = |phrases: &[&str]| phrases.iter().any(|p| text.contains(p));
+    let has_word = |words: &[&str]| body_low.split(|c: char| !c.is_ascii_alphanumeric()).any(|tok| words.contains(&tok));
+    if has_phrase(&["where are you", "where r u", "where?"]) {
+        &["On my way!", "At home", "At work", "Will share soon"]
+    } else if has_phrase(&["good night"]) || has_word(&["gn"]) {
+        &["Good night!", "Sleep well!", "Talk tomorrow"]
+    } else if has_phrase(&["good morning"]) || has_word(&["gm"]) {
+        &["Good morning!", "Morning!", "Have a great day!"]
+    } else if has_phrase(&["thank", "thanks"]) || has_word(&["thx", "ty"]) {
+        &["You're welcome!", "No problem!", "Anytime!"]
+    } else if has_phrase(&["what time"]) || has_word(&["when", "eta", "reach"]) {
+        &["In 5 mins", "Soon", "Later today", "I'll let you know"]
+    } else if has_phrase(&["free now", "free?", "busy?"]) || has_word(&["call", "talk"]) {
+        &["Calling you", "Free now", "Busy, call later"]
+    } else if has_word(&["hi", "hey", "hello", "yo"]) && body.len() < 32 {
+        &["Hey!", "Hi!", "What's up?"]
+    } else if body.contains('?') || has_phrase(&["can you", "could you", "are you", "will you", "did you", "do you"]) {
+        &["Yes", "No", "Sure!", "Let me check"]
+    } else {
+        &["OK", "Sounds good", "On my way", "Thanks!"]
+    }
+}
+
 /// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
 /// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
@@ -192,6 +266,19 @@ mod tests {
         ] {
             assert_eq!(link(x), None, "{x}");
         }
+    }
+    #[test]
+    fn detects_reply_and_suggests_quick_replies() {
+        let wa = r#"<toast><visual><binding><text>Sam</text><text>Where are you?</text></binding></visual><actions><input id="tbReply" type="text" placeHolderContent="Type a reply"/><action content="Send" hint-inputId="tbReply" arguments="reply"/></actions></toast>"#;
+        assert!(can_reply(wa));
+        assert!(!can_reply(r#"<toast><visual><binding><text>System</text></binding></visual></toast>"#));
+        assert!(!can_reply(r#"<toast><actions><input id="s" type="selection"/></actions></toast>"#));
+        assert!(is_messaging_app("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp"));
+        assert!(!is_messaging_app("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad"));
+        assert_eq!(quick_replies("Sam", "Where are you?")[0], "On my way!");
+        assert_eq!(quick_replies("Sam", "Thanks a lot!")[0], "You're welcome!");
+        assert_eq!(quick_replies("Sam", "Can you send it?")[0], "Yes");
+        assert_eq!(quick_replies("Sam", "Meeting moved to 4")[0], "OK");
     }
     #[test]
     fn leaves_the_rest_alone() {
