@@ -624,10 +624,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => {
             pill(f, st);
             side_shot(f, st);
-            // The charge ring sits on the right of the notch/pill unless the alert shows its own ring
-            // or the split expanded lyrics card is open.
+            // The charge ring sits on the right of the notch/pill unless the alert shows its own ring,
+            // a toast notification is displayed, or the split expanded lyrics card is open.
             let expanded_lyrics = st.pill() == Pill::Media && st.cfg.home.lyrics && !st.lyrics.1.is_empty() && st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded && st.cfg.split();
-            if let Some(b) = st.battery.filter(|_| st.cfg.alerts.battery_ring && st.pill() != Pill::Device && !expanded_lyrics) {
+            if let Some(b) = st.battery.filter(|_| st.cfg.alerts.battery_ring && st.pill() != Pill::Device && st.pill() != Pill::Toast && !expanded_lyrics) {
                 battery_ring(f, &b);
                 f.gap(if st.cfg.split() { 10.0 } else { 12.0 });
             }

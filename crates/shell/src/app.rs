@@ -638,7 +638,7 @@ impl App {
                 if self.st.brightness_until.is_some_and(|t| t <= now) {
                     self.st.brightness_until = None;
                 }
-                if self.st.toast.as_ref().is_some_and(|t| t.until <= now && !t.reply_open) {
+                if self.st.toast.as_ref().is_some_and(|t| t.until <= now) && self.st.field != Some(Field::NoteReply) && self.st.draft(Field::NoteReply).is_empty() {
                     self.st.toast = None;
                 }
                 if self.st.code.as_ref().is_some_and(|c| c.until <= now) {
@@ -2119,7 +2119,9 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender, reply_open: false });
+            let replyable = self.st.cfg.alerts.quick_reply && n.id != 0 && (n.can_reply || zuno_core::toast::is_messaging_app(&n.aumid, &n.app));
+            let hold = if replyable { secs.max(Duration::from_secs(20)) } else { secs };
+            self.st.toast = Some(Toast { note: n, until: Instant::now() + hold, to: To::Sender, reply_open: replyable });
             self.dirty |= topic::NOTES;
         }
     }

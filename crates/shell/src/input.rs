@@ -412,6 +412,12 @@ impl App {
                 Grab::Slide(s.clone(), r, thick)
             }
             (Act::Field(f), Button::Left) => {
+                if *f == Field::NoteReply {
+                    crate::win::focus(h);
+                    if let Some(t) = self.st.toast.as_mut() {
+                        t.until = Instant::now() + Duration::from_secs(60);
+                    }
+                }
                 self.set_field(Some(*f));
                 self.place_caret(n, slot, *f, (x, y), win::held(VK_SHIFT));
                 Grab::Text(*f, slot)
