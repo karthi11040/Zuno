@@ -775,6 +775,7 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
+                self.st.confirm_uninstall = None;
                 (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 25);
                 self.dirty |= topic::SEARCH;
@@ -803,6 +804,10 @@ impl App {
         match k {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
+                if self.st.confirm_uninstall.take().is_some() {
+                    self.dirty |= topic::SEARCH;
+                    return;
+                }
                 match self.st.field {
                     Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
                         self.st.drafts.insert(f, TextBox::default());

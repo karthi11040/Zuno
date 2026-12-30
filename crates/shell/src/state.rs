@@ -217,6 +217,10 @@ pub enum Act {
     StashClear,
     /// Open a copied text item in Notepad to edit or save as a note.
     StashToNote(u64),
+    /// Show inline uninstall confirmation for an app inside Start Search.
+    AskUninstall(String),
+    /// Dismiss the inline uninstall confirmation card.
+    CancelUninstall,
     /// Start inline editing a copied text item inside the Win+V preview panel.
     StashEditInline(u64),
     /// Save the inline-edited text as a brand-new clipboard entry.
@@ -541,6 +545,8 @@ pub struct State {
     /// The to-do that has just been done, while the tick is being drawn.
     pub ticked: Option<(usize, Instant)>,
     pub recycled: Option<Instant>,
+    /// App id currently awaiting inline uninstall confirmation inside Start Search.
+    pub confirm_uninstall: Option<String>,
     /// The note that is being written in, whether with room, and the first line in sight.
     pub note: Option<std::path::PathBuf>,
     pub note_big: bool,
@@ -648,6 +654,7 @@ impl State {
             peek: None,
             ticked: None,
             recycled: None,
+            confirm_uninstall: None,
             note: None,
             note_big: false,
             note_full: false,

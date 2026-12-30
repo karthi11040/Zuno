@@ -208,6 +208,25 @@ fn results(ui: &mut Ui, mut a: Rect) {
         i => ui.picture(i, pic.center(58.0, 58.0)),
     }
     side.cut_top(10.0);
+    // Inline uninstall confirmation card right inside the Start Search preview panel.
+    if let Act::Launch(app_id) = &h.act {
+        if st.confirm_uninstall.as_deref() == Some(app_id.as_str()) {
+            let q = super::menu::question(st, app_id);
+            ui.center(&q, side.cut_top(26.0), 15.5, 600, c.text);
+            ui.center(h.kind, side.cut_top(20.0), 12.0, 400, c.dim);
+            side.cut_top(18.0);
+            let btns = side.cut_top(38.0).columns(2, 10.0);
+            if let [b_cancel, b_uninstall] = btns[..] {
+                ui.button(b_cancel, None, tr("Cancel"), Kind::Normal, Act::CancelUninstall);
+                // Distinct red-tinted Uninstall button so the destructive action stands out clearly.
+                ui.p.fill(b_uninstall, 11.0, c.bad);
+                ui.p.icon(g::DELETE, rect(b_uninstall.x + 12.0, b_uninstall.y, 16.0, b_uninstall.h), 14.0, zuno_core::color::Color::WHITE);
+                ui.text(tr("Uninstall"), rect(b_uninstall.x + 32.0, b_uninstall.y, (b_uninstall.w - 38.0).max(10.0), b_uninstall.h), 13.0, 600, zuno_core::color::Color::WHITE);
+                ui.spot(b_uninstall, tr("Uninstall"), 11.0, Act::Uninstall(app_id.clone()));
+            }
+            return;
+        }
+    }
     ui.center(&h.title, side.cut_top(24.0), 16.0, 600, c.text);
     ui.center(if h.sub.is_empty() { h.kind } else { &h.sub }, side.cut_top(20.0), 12.0, 400, c.dim);
     side.cut_top(12.0);
@@ -219,7 +238,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
         side.cut_top(2.0);
         let mut r = side.cut_top(32.0);
         let bad = *gl == g::DELETE;
-        ui.spot(r, l, 10.0, act.clone());
+        let click_act = match act {
+            Act::Open(What::Menu(Menu::Uninstall(id))) => Act::AskUninstall(id.clone()),
+            other => other.clone(),
+        };
+        ui.spot(r, l, 10.0, click_act);
         r.cut_left(10.0);
         ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);

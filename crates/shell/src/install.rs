@@ -114,17 +114,46 @@ pub fn refresh() {
     let _ = util::reg_set_u32(HKEY_CURRENT_USER, REMOVE, "EstimatedSize", size);
 }
 
-/// Automatically register Zuno in Windows *Settings → Apps → Installed apps* for the current user
-/// so even a standalone double-clicked `zuno.exe` shows up and can be uninstalled cleanly on any PC.
+/// Automatically install Zuno into `%LOCALAPPDATA%\Programs\Zuno\zuno.exe` (with Start Menu
+/// shortcut and Windows *Settings → Apps → Installed apps* entry) on any PC, so deleting the
+/// downloaded `zuno.exe` never breaks Zuno, autostart, or uninstallation.
+/// Skips copying when running from a cargo `target\` build folder.
 pub fn ensure_registered() {
     let current = exe();
     if !current.is_file() {
         return;
     }
-    let path = current.to_string_lossy();
-    let dir = current.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let size = current.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
+    let cur_str = current.to_string_lossy();
+    let from_dev_target = cur_str.contains(r"\target\debug\") || cur_str.contains(r"\target\release\");
+    let installed_exe = home().join("zuno.exe");
+    let target = if from_dev_target {
+        current.clone()
+    } else {
+        if current != installed_exe {
+            let need_copy = match (current.metadata(), installed_exe.metadata()) {
+                (Ok(src), Ok(dst)) => src.len() != dst.len() || src.modified().ok() != dst.modified().ok(),
+                _ => true,
+            };
+            if need_copy && std::fs::create_dir_all(home()).is_ok() {
+                let _ = std::fs::copy(&current, &installed_exe);
+            }
+        }
+        if installed_exe.is_file() {
+            installed_exe
+        } else {
+            current.clone()
+        }
+    };
+    let path = target.to_string_lossy();
+    let dir = target.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let size = target.metadata().map(|m| m.len() / 1024).unwrap_or(0) as u32;
     let uninstall_cmd = format!("\"{path}\" --uninstall");
+    if !from_dev_target && !shortcut().exists() {
+        let _ = apps::write_link(&shortcut(), &path, "", tr("A shell for Windows 11"));
+    }
+    if !from_dev_target && util::reg_text(HKEY_CURRENT_USER, RUN, APP).is_some() {
+        let _ = util::reg_set_text(HKEY_CURRENT_USER, RUN, APP, &format!("\"{path}\""));
+    }
     if util::reg_text(HKEY_CURRENT_USER, REMOVE, "UninstallString").as_deref() == Some(uninstall_cmd.as_str())
         && util::reg_text(HKEY_CURRENT_USER, REMOVE, "DisplayVersion").as_deref() == Some(env!("CARGO_PKG_VERSION"))
     {

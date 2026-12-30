@@ -8,7 +8,6 @@ use crate::views::topic;
 use std::time::{Duration, Instant};
 use zuno_core::edit::TextBox;
 use zuno_core::i18n::tr;
-use zuno_core::removal::Remove;
 use zuno_core::stash::StashKind;
 use zuno_core::store::{OwnEvent, Todo};
 use zuno_core::{quickadd, Rect};
@@ -173,13 +172,20 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::AskUninstall(id) => {
+                self.st.confirm_uninstall = Some(id);
+                self.dirty |= topic::SEARCH;
+            }
+            Act::CancelUninstall => {
+                self.st.confirm_uninstall = None;
+                self.dirty |= topic::SEARCH;
+            }
             Act::Uninstall(id) => {
+                self.st.confirm_uninstall = None;
                 self.expect();
                 self.close(false);
                 if let Some(a) = self.st.app(&id).cloned() {
-                    if matches!(a.remove, Remove::Package(_)) {
-                        self.say(&tr("Uninstalling {}").replace("{}", &a.name), "");
-                    }
+                    self.say(&tr("Uninstalling {}").replace("{}", &a.name), "");
                     jobs::uninstall(&self.link, a);
                 }
             }
