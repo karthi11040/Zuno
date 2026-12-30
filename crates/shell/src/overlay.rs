@@ -735,6 +735,11 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
+    /// Screen rect (in interface DIPs) of an app's icon in the dock/taskbar.
+    pub fn app_icon(&self, id: &str) -> Option<Rect> {
+        let f = self.surface(Slot::Bar(Island::Apps))?;
+        Some(f.page.app_rect(id)?.offset(f.rect.x, f.rect.y))
+    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {
@@ -864,6 +869,10 @@ impl Overlay {
         if self.held.is_none() {
             if !self.touches(size, at) {
                 return Ok(());
+            }
+            // Remove any lingering drag preview before showing a new one so previews never stack.
+            for (old, _) in self.fading_drags.drain(..) {
+                let _ = self.panels.Children().and_then(|c| c.Remove(&old));
             }
             let (w, h) = ((size.0 * k).round(), (size.1 * k).round());
             // By its lower part, so that the place it goes to can be seen.

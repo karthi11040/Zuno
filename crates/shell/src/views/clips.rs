@@ -244,7 +244,10 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     match &i.kind {
         StashKind::Image(p) => more.extend([(g::EDIT, tr("Draw on it"), Act::Edit(p.clone())), (g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()))]),
         StashKind::Files(f) => more.extend(f.first().map(|f| (g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())))),
-        StashKind::Text(_) => more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into())))),
+        StashKind::Text(_) => {
+            more.push((g::EDIT, tr("Edit / Save to notes"), Act::StashToNote(i.id)));
+            more.extend(i.link().map(|l| (g::GLOBE, tr("Open link"), Act::Url(l.into()))));
+        }
         StashKind::Code { .. } => {}
     }
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Keep"), Act::StashPin(i.id)) });
@@ -296,11 +299,22 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
                 ui.p.text(t, a, TextStyle { size: 12.5, weight: 400, align: Align::Center, color: c.accent, wrap: true });
                 ui.p.unclip();
             }
+            // Inline editor when active; otherwise click anywhere on the text preview to edit it directly.
+            None if st.field == Some(Field::ClipEdit) => {
+                let mut edit_a = a.inset(4.0, 4.0);
+                let mut bar = edit_a.cut_bottom(32.0);
+                edit_a.cut_bottom(8.0);
+                ui.button(bar.cut_right(112.0), None, tr("Save as new"), Kind::Primary, Act::StashSaveNew);
+                bar.cut_right(6.0);
+                ui.button(bar.cut_right(72.0), None, tr("Cancel"), Kind::Normal, Act::Close);
+                ui.field(edit_a, Field::ClipEdit, tr("Edit text…"), None, 13.5);
+            }
             // A few words get the whole place.
             None if t.trim().chars().count() <= 90 && t.trim().lines().count() <= 3 => {
                 let (t, w) = (t.trim(), a.w - 24.0);
                 let h = ui.p.height(t, 19.0, 400, w).min(a.h);
                 ui.p.text(t, a.center(w, h + 2.0), TextStyle { size: 19.0, weight: 400, align: Align::Center, color: c.text, wrap: true });
+                ui.spot(a, tr("Click to edit"), 10.0, Act::StashEditInline(i.id)).glow = None;
             }
             None => {
                 let a = a.inset(3.0, 2.0);
@@ -308,6 +322,7 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
                 ui.p.clip(a);
                 ui.p.text(&t, a, TextStyle { size: 13.0, weight: 400, align: Align::Left, color: c.text, wrap: true });
                 ui.p.unclip();
+                ui.spot(a, tr("Click to edit"), 10.0, Act::StashEditInline(i.id)).glow = None;
             }
         },
         StashKind::Files(f) if f.len() > 1 => {

@@ -41,9 +41,10 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
+    let rec = recommended(st).len().div_ceil(COLS) as f32;
+    // Pins, recent files, recommended apps and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
+    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + if rec > 0.0 { 34.0 + rec * TILE } else { 0.0 } + apps;
     (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
 }
 
@@ -61,6 +62,7 @@ pub fn draw(ui: &mut Ui) {
     let list = 30.0
         + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
         + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
+        + if !recommended(st).is_empty() { 34.0 + recommended(st).len().div_ceil(COLS) as f32 * TILE } else { 0.0 }
         + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
     ui.out.body = Some((a, list));
 
@@ -81,6 +83,12 @@ pub fn draw(ui: &mut Ui) {
         let b = foot.cut_right(40.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
+}
+fn recommended(st: &State) -> Vec<String> {
+    let pins = pinned(st);
+    let mut apps: Vec<String> = listed(st).iter().filter(|a| !pins.contains(&a.id)).map(|a| a.id.clone()).collect();
+    apps.truncate(COLS);
+    apps
 }
 fn recent(st: &State) -> usize {
     if st.cfg.search.recent {
@@ -122,6 +130,15 @@ pub fn body(ui: &mut Ui) {
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
                 r.cut_left(10.0);
                 ui.text(name, r, 12.5, 400, c.text);
+            }
+        }
+    }
+    let rec = recommended(st);
+    if !rec.is_empty() {
+        ui.text(tr("Recommended"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        for row in rec.chunks(COLS) {
+            for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+                tile(ui, r, id);
             }
         }
     }

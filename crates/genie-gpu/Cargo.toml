@@ -1,0 +1,11 @@
+[package]
+name = "genie-gpu"
+description = "Hardware-only Direct3D 11 + WGC + HLSL + DirectComposition Genie minimize/restore overlay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

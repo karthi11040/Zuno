@@ -497,6 +497,10 @@ pub fn listed_game(exe: &str) -> bool {
 pub enum Change {
     /// Something appeared, disappeared, moved between desktops, was dropped somewhere or minimised.
     List,
+    /// A window has just started minimizing.
+    MinimizeStart(isize),
+    /// A window has just been restored from minimized state.
+    MinimizeEnd(isize),
     /// Another process took the foreground.
     Foreground,
     /// The window in front moved or changed size; only with `FOLLOW`.
@@ -530,6 +534,8 @@ pub fn watch(post: Post<Change>) {
             }
             // It may be on another screen now, which changes the list.
             EVENT_SYSTEM_MOVESIZEEND => Change::List,
+            EVENT_SYSTEM_MINIMIZESTART => Change::MinimizeStart(id(h)),
+            EVENT_SYSTEM_MINIMIZEEND => Change::MinimizeEnd(id(h)),
             EVENT_OBJECT_LOCATIONCHANGE => {
                 let now = Instant::now();
                 if unsafe { GetAncestor(h, GA_ROOT) } != h || MOVED.get().is_some_and(|t| now - t < MOVES) {

@@ -629,6 +629,10 @@ impl Page {
             _ => r,
         })
     }
+    /// Local rect of an app's icon button inside the bar/dock surface.
+    pub fn app_rect(&self, id: &str) -> Option<Rect> {
+        self.out.spots.iter().find(|s| matches!(&s.act, crate::state::Act::App(a) if a == id)).map(|s| s.r)
+    }
     /// Whether something in the scrolled part can be seen.
     pub fn in_view(&self, r: Rect) -> bool {
         self.body.as_ref().is_none_or(|b| r.bottom() > b.area.y + 2.0 && r.y < b.area.bottom() - 2.0)

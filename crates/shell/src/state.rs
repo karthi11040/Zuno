@@ -141,6 +141,8 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    /// Inline editor for a copied text item inside the Win+V preview panel.
+    ClipEdit,
     /// Filter settings pages and features.
     Settings,
     Notes,
@@ -213,6 +215,12 @@ pub enum Act {
     StashPin(u64),
     StashDelete(u64),
     StashClear,
+    /// Open a copied text item in Notepad to edit or save as a note.
+    StashToNote(u64),
+    /// Start inline editing a copied text item inside the Win+V preview panel.
+    StashEditInline(u64),
+    /// Save the inline-edited text as a brand-new clipboard entry.
+    StashSaveNew,
     Sort(Sort),
     /// Draw on a picture.
     Edit(String),

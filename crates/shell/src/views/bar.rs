@@ -236,22 +236,61 @@ fn control_center_icon(p: &zuno_compose::Painter, r: Rect, col: Color) {
     p.stroke(rect(cx + 2.3, cy + 0.9, 4.5, 4.5), 2.25, 1.35, col);
 }
 
-/// Warm sunrise glyph on the left of the Mac idle notch, with privacy dot when camera/mic is active.
-fn sunrise_icon(p: &zuno_compose::Painter, r: Rect, in_use: &zuno_platform::privacy::InUse) {
-    let (cx, cy) = (r.cx(), r.cy() + 2.0);
-    let sun = rgb(0xfbb03b);
-    p.circle(cx, cy - 1.2, 4.0, sun);
-    // Clip lower half with solid black notch background so it reads as a crisp half-sun above the horizon.
-    p.fill(rect(cx - 7.5, cy - 1.0, 15.0, 8.5), 0.0, Color::BLACK);
-    p.fill(rect(cx - 7.2, cy - 0.8, 14.4, 1.5), 0.75, sun);
-    p.fill(rect(cx - 3.6, cy + 2.0, 7.2, 1.4), 0.7, sun.alpha(0.85));
-    for (dx, dy, w, h) in [(-0.7, -8.5, 1.4, 2.4), (-5.8, -6.2, 2.0, 1.4), (3.8, -6.2, 2.0, 1.4), (-8.4, -2.5, 2.2, 1.3), (6.2, -2.5, 2.2, 1.3)] {
-        p.fill(rect(cx + dx, cy + dy, w, h), 0.65, sun);
+/// Time-of-day glyph on the left of the Mac idle notch (sunrise, sun, sunset, or moon),
+/// with privacy dot when camera/mic/location is active.
+fn sunrise_icon(p: &zuno_compose::Painter, r: Rect, hour: u8, in_use: &zuno_platform::privacy::InUse) {
+    let (cx, cy) = (r.cx(), r.cy());
+    match hour {
+        5..=11 => {
+            // Morning: warm sunrise half-sun above the horizon.
+            let cy = cy + 2.0;
+            let sun = rgb(0xfbb03b);
+            p.circle(cx, cy - 1.2, 4.0, sun);
+            p.fill(rect(cx - 7.5, cy - 1.0, 15.0, 8.5), 0.0, Color::BLACK);
+            p.fill(rect(cx - 7.2, cy - 0.8, 14.4, 1.5), 0.75, sun);
+            p.fill(rect(cx - 3.6, cy + 2.0, 7.2, 1.4), 0.7, sun.alpha(0.85));
+            for (dx, dy, w, h) in [(-0.7, -8.5, 1.4, 2.4), (-5.8, -6.2, 2.0, 1.4), (3.8, -6.2, 2.0, 1.4), (-8.4, -2.5, 2.2, 1.3), (6.2, -2.5, 2.2, 1.3)] {
+                p.fill(rect(cx + dx, cy + dy, w, h), 0.65, sun);
+            }
+        }
+        12..=16 => {
+            // Afternoon: bright full sun.
+            let sun = rgb(0xfacc15);
+            p.circle(cx, cy, 4.4, sun);
+            for (dx, dy, w, h) in [
+                (-0.7, -8.0, 1.4, 2.3),
+                (-0.7, 5.7, 1.4, 2.3),
+                (-8.0, -0.7, 2.3, 1.4),
+                (5.7, -0.7, 2.3, 1.4),
+                (-6.0, -6.0, 1.8, 1.4),
+                (4.2, -6.0, 1.8, 1.4),
+                (-6.0, 4.6, 1.8, 1.4),
+                (4.2, 4.6, 1.8, 1.4),
+            ] {
+                p.fill(rect(cx + dx, cy + dy, w, h), 0.65, sun);
+            }
+        }
+        17..=20 => {
+            // Evening: warm orange sunset.
+            let cy = cy + 2.0;
+            let sun = rgb(0xf97316);
+            p.circle(cx, cy - 0.5, 4.0, sun);
+            p.fill(rect(cx - 7.5, cy - 0.5, 15.0, 8.5), 0.0, Color::BLACK);
+            p.fill(rect(cx - 7.2, cy - 0.4, 14.4, 1.5), 0.75, sun);
+            p.fill(rect(cx - 3.6, cy + 2.4, 7.2, 1.4), 0.7, sun.alpha(0.75));
+        }
+        _ => {
+            // Night: cool crescent moon.
+            p.circle(cx, cy, 5.2, rgb(0xc4b5fd));
+            p.circle(cx + 2.4, cy - 1.4, 4.6, Color::BLACK);
+        }
     }
     if !in_use.camera.is_empty() {
         p.circle(r.right() - 1.5, r.cy() - 5.0, 2.5, rgb(0x22c55e));
     } else if !in_use.microphone.is_empty() {
         p.circle(r.right() - 1.5, r.cy() - 5.0, 2.5, rgb(0xf59e0b));
+    } else if !in_use.location.is_empty() {
+        p.circle(r.right() - 1.5, r.cy() - 5.0, 2.5, rgb(0x60a5fa));
     }
 }
 
@@ -291,7 +330,8 @@ fn top_menus() -> [(TopMenu, &'static str); 6] {
 pub fn menu_bar_steps(st: &State, sh: &Shared) -> Vec<f32> {
     let (_, front_name) = st.front_app();
     let w = sh.measure(&front_name, 13.5, 700, None).0.min(210.0).ceil();
-    let mut x = 12.0 + 28.0 + 10.0 + w + 14.0 + 4.0;
+    let privacy_n = [!st.in_use.microphone.is_empty(), !st.in_use.camera.is_empty(), !st.in_use.location.is_empty()].into_iter().filter(|b| *b).count() as f32;
+    let mut x = 12.0 + 28.0 + 10.0 + privacy_n * 28.0 + w + 14.0 + 4.0;
     let mut steps = vec![x];
     if st.cfg.bar.show_menus {
         for (_, label) in top_menus() {
@@ -314,11 +354,30 @@ pub fn menu_bar(ui: &mut Ui) {
     let stop_x = (crate::layout::mac_menu_stop(ui.st, sh, ui.ctx) - bar_x).max(0.0);
     let mut x = 12.0;
     let logo_r = rect(x, (a.h - 28.0) / 2.0, 28.0, 28.0);
+    // Dynamic privacy indicators right after the logo so they are never clipped by left-side widgets.
+    let in_use = &ui.st.in_use;
+    let mut px = logo_r.right() + 6.0;
+    for (active, glyph, col, label, url) in [
+        (&in_use.microphone, g::MIC, c.warn, tr("Microphone"), "ms-settings:privacy-microphone"),
+        (&in_use.camera, g::CAMERA, c.good, tr("Camera"), "ms-settings:privacy-webcam"),
+        (&in_use.location, g::GLOBE, c.accent, tr("Location"), "ms-settings:privacy-location"),
+    ] {
+        if active.is_empty() {
+            continue;
+        }
+        let r = rect(px, (a.h - 24.0) / 2.0, 24.0, 24.0);
+        ui.p.fill(r, 12.0, col.alpha(0.22));
+        ui.p.icon(glyph, r, 13.0, col);
+        let apps = active.iter().map(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or(p)).collect::<Vec<_>>().join(", ");
+        let s = ui.spot(r, label, 12.0, Act::Url(url.into()));
+        s.detail = apps;
+        px = r.right() + 4.0;
+    }
     if logo_r.right() <= stop_x {
         windows_logo(ui.p, logo_r, c.text);
         let s = ui.spot(logo_r, tr("Start"), 7.0, Act::Open(What::Menu(Menu::System)));
         s.alt = Act::Toggle(What::Start);
-        x = logo_r.right() + 10.0;
+        x = px + 4.0;
     }
     let (front_id, front_name) = ui.st.front_app();
     let avail = (stop_x - x - 14.0).max(24.0);
@@ -578,12 +637,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             };
             f.gap(4.0);
             if !st.in_use.microphone.is_empty() {
-                f.add(18.0, |ui, r| ui.p.icon(g::MIC, r, 13.0, c.warn));
-                f.gap(4.0);
+                let apps = st.in_use.microphone.iter().map(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or(p)).collect::<Vec<_>>().join(", ");
+                icon_btn(f, 22.0, tr("Microphone"), apps, Act::Url("ms-settings:privacy-microphone".into()), &mut |ui, hit| {
+                    ui.p.icon(g::MIC, hit, 13.0, c.warn);
+                });
+                f.gap(2.0);
             }
             if !st.in_use.camera.is_empty() {
-                f.add(18.0, |ui, r| ui.p.icon(g::CAMERA, r, 13.0, c.good));
-                f.gap(4.0);
+                let apps = st.in_use.camera.iter().map(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or(p)).collect::<Vec<_>>().join(", ");
+                icon_btn(f, 22.0, tr("Camera"), apps, Act::Url("ms-settings:privacy-webcam".into()), &mut |ui, hit| {
+                    ui.p.icon(g::CAMERA, hit, 13.0, c.good);
+                });
+                f.gap(2.0);
+            }
+            if !st.in_use.location.is_empty() {
+                let apps = st.in_use.location.iter().map(|p| std::path::Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or(p)).collect::<Vec<_>>().join(", ");
+                icon_btn(f, 22.0, tr("Location"), apps, Act::Url("ms-settings:privacy-location".into()), &mut |ui, hit| {
+                    ui.p.icon(g::GLOBE, hit, 13.0, c.accent);
+                });
+                f.gap(2.0);
             }
             if let Some(w) = &st.weather {
                 let unit = if st.cfg.weather.units == zuno_core::config::Units::Fahrenheit { "F" } else { "C" };
@@ -1080,7 +1152,7 @@ fn pill(f: &mut Flow, st: &State) {
     match st.pill() {
         Pill::Idle if st.cfg.split() => {
             f.gap(14.0);
-            f.add(20.0, |ui, r| sunrise_icon(ui.p, r, &st.in_use));
+            f.add(20.0, |ui, r| sunrise_icon(ui.p, r, (minutes(st.now) / 60) as u8, &st.in_use));
             f.gap(10.0);
             f.text(&greeting(st), 13.5, 600, c.text);
             f.gap(if st.battery.is_some() && st.cfg.alerts.battery_ring { 12.0 } else { 14.0 });

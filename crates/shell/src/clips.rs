@@ -445,6 +445,9 @@ impl App {
             self.dirty |= topic::PILL;
         }
         self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        for s in &mut self.screens {
+            s.let_go(self.motion, false);
+        }
         self.aside();
         self.hang();
         if self.run.hands_off || !take::start(&self.link, load) {

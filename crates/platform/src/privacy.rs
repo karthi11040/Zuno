@@ -10,6 +10,7 @@ pub struct InUse {
     /// Program paths or app ids.
     pub microphone: Vec<String>,
     pub camera: Vec<String>,
+    pub location: Vec<String>,
 }
 const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
 
@@ -35,7 +36,7 @@ fn using(what: &str) -> Vec<String> {
     let base = format!("{STORE}\\{what}");
     let active = |p: &str| {
         let q = |n: &str| crate::util::reg_bytes(HKEY_CURRENT_USER, p, n).filter(|b| b.len() == 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()));
-        q("LastUsedTimeStart").is_some_and(|v| v > 0) && q("LastUsedTimeStop") == Some(0)
+        q("LastUsedTimeStart").is_some_and(|v| v > 0) && q("LastUsedTimeStop").unwrap_or(0) == 0
     };
     let mut out: Vec<String> = children(&base).into_iter().filter(|c| c != "NonPackaged" && active(&format!("{base}\\{c}"))).collect();
     let desktop = format!("{base}\\NonPackaged");
@@ -58,7 +59,7 @@ pub fn watch(post: Post<InUse>) {
             if RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(e), true).is_err() {
                 return;
             }
-            let now = InUse { microphone: using("microphone"), camera: using("webcam") };
+            let now = InUse { microphone: using("microphone"), camera: using("webcam"), location: using("location") };
             if now != last {
                 last = now.clone();
                 post(now);

@@ -287,24 +287,50 @@ pub fn files(link: &Link, query: String) {
         const MAX: usize = 8;
         // Something else may be typed in the meantime.
         let current = || QUERY.load(SeqCst) == turn;
-        let mut hits = os::files::search(&query, MAX).unwrap_or_default();
-        if current() {
+        // 1. ZunoLook in-memory multi-drive index runs first: instant (<5 ms) and covers AppData/D:\ too.
+        let mut hits = os::zunolook::query(&query, MAX, &[], &current);
+        if current() && !hits.is_empty() {
             link.send(Msg::Files(query.clone(), hits.clone()));
         }
+        // 2. Supplement from Windows Search only if ZunoLook had room (also catches brand-new files).
         if hits.len() < MAX && current() {
-            let more = os::files::elsewhere(&query, MAX - hits.len());
-            if !more.is_empty() && current() {
-                hits.extend(more);
+            let mut seen: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
+            let extra = os::files::search(&query, MAX).unwrap_or_default();
+            let mut added = false;
+            for h in extra {
+                if hits.len() >= MAX || !current() {
+                    break;
+                }
+                if !seen.iter().any(|s| s.eq_ignore_ascii_case(&h.path)) {
+                    seen.push(h.path.clone());
+                    hits.push(h);
+                    added = true;
+                }
+            }
+            if added && current() {
                 link.send(Msg::Files(query.clone(), hits.clone()));
             }
         }
         if hits.len() < MAX && current() {
-            let seen: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
-            let walked = os::files::walk_drives(&query, MAX - hits.len(), &seen, &current);
-            if !walked.is_empty() && current() {
-                hits.extend(walked);
-                link.send(Msg::Files(query, hits));
+            let mut seen: Vec<String> = hits.iter().map(|h| h.path.clone()).collect();
+            let more = os::files::elsewhere(&query, MAX - hits.len());
+            let mut added = false;
+            for h in more {
+                if hits.len() >= MAX || !current() {
+                    break;
+                }
+                if !seen.iter().any(|s| s.eq_ignore_ascii_case(&h.path)) {
+                    seen.push(h.path.clone());
+                    hits.push(h);
+                    added = true;
+                }
             }
+            if added && current() {
+                link.send(Msg::Files(query.clone(), hits.clone()));
+            }
+        }
+        if hits.is_empty() && current() {
+            link.send(Msg::Files(query, hits));
         }
     });
 }

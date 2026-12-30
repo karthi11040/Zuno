@@ -4,6 +4,7 @@ mod app;
 mod clips;
 mod desk;
 mod drop;
+mod genie;
 mod guard;
 mod hotkeys;
 mod icons;

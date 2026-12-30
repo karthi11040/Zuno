@@ -241,6 +241,8 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    pub last_genie: Option<(isize, Instant)>,
+    dock_hold_until: Option<Instant>,
     quit: bool,
 }
 
@@ -340,6 +342,8 @@ impl App {
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            last_genie: None,
+            dock_hold_until: None,
             quit: false,
         };
         a.tidy();
@@ -359,11 +363,17 @@ impl App {
         os::wallpaper::watch(a.link.post(|()| Msg::WallpaperChanged));
         a.refresh_apps();
         os::files::warm_index();
+        os::util::thread("genie-warm", || {
+            let _ = crate::genie::warm_up();
+        });
         a.check_wallpaper(true);
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Currency, Tick::Limits, Tick::Look] {
-            a.at(t, now);
+        // Run UI-critical ticks immediately; defer network/background feeds so the bar appears fast on boot.
+        a.at(Tick::Minute, now);
+        a.at(Tick::Look, now);
+        for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Currency, Tick::Limits] {
+            a.after(t, 4_000);
         }
         a.after(Tick::Trim, 8_000);
         a.arrived();
@@ -760,6 +770,73 @@ impl App {
         }
     }
 
+    /// Play the Genie minimize animation toward the app's dock icon, then minimize the window.
+    pub fn genie_minimize(&mut self, h: isize) {
+        self.play_genie(h, true);
+        wins::minimize(h);
+    }
+
+    /// Play the smooth macOS Genie minimize overlay for `h` toward its dock/taskbar icon.
+    pub fn play_genie(&mut self, h: isize, wait_first: bool) {
+        if self.game {
+            return;
+        }
+        if !crate::genie::allow_once(h, Duration::from_millis(280)) {
+            return;
+        }
+        let Some((dst, sc)) = self.genie_target(h) else {
+            return;
+        };
+        if crate::genie::play(h, dst, sc, wait_first) {
+            self.last_genie = Some((h, Instant::now()));
+            // Only reveal the dock on the window's own monitor, and only when it is actually hidden.
+            let win_mon = self.st.wins.iter().find(|w| w.hwnd == h).map(|w| w.monitor);
+            let mut revealed_dock = false;
+            for s in &mut self.screens {
+                if win_mon.is_none_or(|m| m == s.m.id) && s.dock_off {
+                    s.set_dock(&self.st, self.motion, false, None);
+                    revealed_dock = true;
+                }
+            }
+            if revealed_dock {
+                self.dock_hold_until = Some(Instant::now() + Duration::from_millis(850));
+                self.after(Tick::Look, 900);
+            }
+        }
+    }
+
+    /// Restore a minimized window from the dock: keep the real window hidden until the Genie
+    /// finishes blooming out of the dock icon, then activate it seamlessly behind the overlay.
+    pub fn genie_restore(&mut self, h: isize) {
+        if self.game {
+            wins::activate(h);
+            return;
+        }
+        if let Some((src_icon, sc)) = self.genie_target(h) {
+            if crate::genie::play_restore(h, src_icon, sc, true) {
+                crate::genie::suppress(h);
+                self.last_genie = Some((h, Instant::now()));
+                return;
+            }
+        }
+        wins::activate(h);
+    }
+
+    fn genie_target(&self, h: isize) -> Option<(crate::genie::PxRect, f32)> {
+        let win = self.st.wins.iter().find(|w| w.hwnd == h)?;
+        let s = self.screens.iter().find(|s| s.m.id == win.monitor).or_else(|| self.screens.first())?;
+        let app_id = self.st.owner.get(&h).cloned().or_else(|| self.st.tasks.iter().find(|t| t.windows.contains(&h)).map(|t| t.id.clone()));
+        let icon_dip = app_id.as_deref().and_then(|id| s.app_icon(id)).or_else(|| s.island(Island::Apps).map(|r| zuno_core::rect(r.cx() - 18.0, r.cy() - 18.0, 36.0, 36.0)));
+        let sc = s.scale;
+        let dst = match icon_dip {
+            Some(r) => {
+                crate::genie::PxRect { x: s.m.x + (r.x * sc).round() as i32, y: s.m.y + (r.y * sc).round() as i32, w: (r.w * sc).round().max(16.0) as i32, h: (r.h * sc).round().max(16.0) as i32 }
+            }
+            None => crate::genie::PxRect { x: s.m.x + s.m.w / 2 - 20, y: s.m.y + s.m.h - 44, w: 40, h: 40 },
+        };
+        Some((dst, sc))
+    }
+
     fn collapse_lyrics(&mut self) {
         if self.st.cfg.split() && self.st.cfg.home.lyrics && self.st.cfg.home.lyrics_view == zuno_core::config::LyricsView::Expanded {
             self.st.cfg.home.lyrics_view = zuno_core::config::LyricsView::Compact;
@@ -1041,9 +1118,25 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
+            Msg::Windows(wins::Change::MinimizeStart(h)) => {
+                self.play_genie(h, false);
+                self.after(Tick::Windows, 40);
+            }
+            Msg::Windows(wins::Change::MinimizeEnd(_h)) => {
+                // Do not play Genie on external MinimizeEnd: Windows has already shown the full
+                // window (and Alt+Tab triggers this event). Dock restores call genie_restore() directly.
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::Foreground) => {
                 self.tray_foreground(false);
                 self.collapse_lyrics();
+                let fg = wins::foreground();
+                if fg != 0 && !wins::is_desktop(fg) && !self.screens.iter().any(|s| s.input == fg || s.show == fg) {
+                    let sc = self.screens.iter().find(|s| self.st.wins.iter().any(|w| w.hwnd == fg && w.monitor == s.m.id)).map_or(1.0, |s| s.scale);
+                    os::util::thread("genie-snap", move || {
+                        crate::genie::snapshot_if_visible(fg, sc);
+                    });
+                }
                 self.activated();
                 if !self.game {
                     for s in &self.screens {
@@ -1151,7 +1244,7 @@ impl App {
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    st.results.extend(v.iter().map(crate::search::file_hit));
+                    st.results.extend(v.iter().map(|f| crate::search::file_hit(f, &q)));
                     crate::search::sort(&mut st.results);
                     self.dirty |= topic::SEARCH;
                 }
@@ -1476,6 +1569,11 @@ impl App {
     /// Read the list of windows and match them with apps.
     pub fn windows(&mut self) {
         let list = self.lister.list();
+        // Catch Win+D / Win+M / external minimize buttons even if Windows skips MINIMIZESTART.
+        let newly_minimized: Vec<isize> = list.iter().filter(|w| w.minimized && self.st.wins.iter().any(|old| old.hwnd == w.hwnd && !old.minimized)).map(|w| w.hwnd).collect();
+        for h in newly_minimized {
+            self.play_genie(h, false);
+        }
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
@@ -1554,6 +1652,7 @@ impl App {
         let ours = self.screens.iter().any(|s| s.input == front);
         let (x, y) = self.pointer();
         let open = self.panel().is_some() || self.shown.menu.is_some();
+        let holding = self.dock_hold_until.is_some_and(|t| Instant::now() < t);
         let mut peeking = false;
         for n in 0..self.screens.len() {
             let s = &self.screens[n];
@@ -1561,7 +1660,7 @@ impl App {
             let in_window = mac && !wins::is_desktop(front) && if ours { s.dock_off || open } else { true };
             let reach = if s.dock_off { (6.0 * s.scale).round().max(6.0) as i32 } else { (crate::layout::STRIP * crate::views::bar::dock(&self.st) * s.scale) as i32 };
             let near = x >= s.m.x && x < s.m.x + s.m.w && y >= s.m.y + s.m.h - reach && y <= s.m.y + s.m.h;
-            let off = in_window && !near && !(open && !s.dock_off);
+            let off = !holding && in_window && !near && !(open && !s.dock_off);
             peeking |= in_window && !off;
             let from = (!off).then(|| s.point(x - s.m.x, 0).0);
             self.screens[n].set_dock(&self.st, self.motion, off, from);

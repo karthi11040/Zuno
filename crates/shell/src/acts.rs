@@ -218,11 +218,14 @@ impl App {
             }
             Act::Window(h) => {
                 self.close(false);
+                // Switching via Alt+Tab should never play the Genie effect.
+                crate::genie::suppress(h);
+                self.last_genie = Some((h, Instant::now()));
                 wins::activate(h);
             }
             Act::Minimize(h) => {
                 self.close(false);
-                wins::minimize(h);
+                self.genie_minimize(h);
             }
             Act::CloseWindow(h) => {
                 wins::close(h);
@@ -284,6 +287,32 @@ impl App {
             Act::StashDelete(id) => {
                 let gone = self.st.stash.remove(id);
                 self.forget_pictures(gone);
+            }
+            Act::StashToNote(id) => {
+                if let Some(zuno_core::stash::StashKind::Text(t)) = self.st.stash.get(id).map(|i| i.kind.clone()) {
+                    self.st.drafts.insert(Field::Note, TextBox::new(&t));
+                    self.open(What::Notepad, None, None);
+                    self.set_field(Some(Field::Note));
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::StashEditInline(id) => {
+                if let Some(zuno_core::stash::StashKind::Text(t)) = self.st.stash.get(id).map(|i| i.kind.clone()) {
+                    self.st.drafts.insert(Field::ClipEdit, TextBox::new(&t));
+                    self.set_field(Some(Field::ClipEdit));
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::StashSaveNew => {
+                let text = self.st.draft(Field::ClipEdit).to_string();
+                if !text.trim().is_empty() {
+                    let _ = zuno_platform::clipboard::write(self.link_host(), &zuno_platform::clipboard::Clip::Text(text.clone()));
+                    let gone = self.st.stash.push(zuno_core::stash::StashKind::Text(text), zuno_platform::util::now(), None);
+                    self.forget_pictures(gone);
+                    self.st.selected = 0;
+                    self.set_field(None);
+                    self.dirty |= topic::VIEW;
+                }
             }
             Act::StashClear => {
                 let gone = self.st.stash.clear();
@@ -621,7 +650,7 @@ impl App {
             Some(i) if w.len() == 1 => {
                 self.close(false);
                 self.poke(id, Poke::Dip);
-                wins::minimize(w[i]);
+                self.genie_minimize(w[i]);
             }
             Some(_) => {
                 self.close(false);
@@ -632,7 +661,11 @@ impl App {
             None => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
-                wins::activate(first);
+                if self.st.wins.iter().any(|x| x.hwnd == first && x.minimized) {
+                    self.genie_restore(first);
+                } else {
+                    wins::activate(first);
+                }
             }
         }
     }
@@ -807,6 +840,17 @@ impl App {
             // Enter is a new line there, handled with the other keys.
             Field::Note => {}
             Field::Settings => {}
+            Field::ClipEdit => {
+                let text = self.st.draft(Field::ClipEdit).to_string();
+                if !text.trim().is_empty() {
+                    let _ = zuno_platform::clipboard::write(self.link_host(), &zuno_platform::clipboard::Clip::Text(text.clone()));
+                    let gone = self.st.stash.push(zuno_core::stash::StashKind::Text(text), zuno_platform::util::now(), None);
+                    self.forget_pictures(gone);
+                    self.st.selected = 0;
+                    self.set_field(None);
+                    self.dirty |= topic::VIEW;
+                }
+            }
         }
     }
     fn edit_note(&mut self, path: std::path::PathBuf) {

@@ -31,92 +31,15 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
 
 /// What programs keep for themselves, and shortcuts to apps, which are found as apps.
 const OF_NO_USE: [&str; 2] = [r"\AppData\", r"\Start Menu\"];
-/// Folders skipped during direct multi-drive fallback scans so results arrive fast.
-const SKIP_DIRS: [&str; 9] = ["$recycle.bin", "system volume information", "windows", "winsxs", "appdata", "node_modules", ".git", "target", "windowsapps"];
 
-/// In-memory index of files and folders across all fixed drives for sub-millisecond search.
-static INDEX: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String, bool)>>> = std::sync::OnceLock::new();
-static INDEXING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn index() -> &'static std::sync::Mutex<Vec<(String, String, bool)>> {
-    INDEX.get_or_init(|| std::sync::Mutex::new(Vec::new()))
-}
-
-/// Starts building the multi-drive filename index once in the background.
+/// Starts loading/building the ZunoLook multi-drive index in the background.
 pub fn warm_index() {
-    if INDEXING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return;
-    }
-    crate::util::thread("file-index", || {
-        let disks = crate::stats::fixed();
-        let handles: Vec<_> = disks
-            .into_iter()
-            .map(|disk| {
-                std::thread::spawn(move || {
-                    let mut local = Vec::with_capacity(4096);
-                    let mut queue = std::collections::VecDeque::new();
-                    queue.push_back((std::path::PathBuf::from(format!("{disk}:\\")), 0u8));
-                    const MAX_DEPTH: u8 = 7;
-                    const MAX_DIRS: usize = 8000;
-                    let mut visited = 0usize;
-                    while let Some((dir, depth)) = queue.pop_front() {
-                        if visited >= MAX_DIRS {
-                            break;
-                        }
-                        visited += 1;
-                        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-                        for entry in rd.flatten() {
-                            let name = entry.file_name().to_string_lossy().into_owned();
-                            let low_name = name.to_ascii_lowercase();
-                            let path = entry.path();
-                            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
-                            if is_dir && SKIP_DIRS.contains(&low_name.as_str()) {
-                                continue;
-                            }
-                            let p = path.to_string_lossy().into_owned();
-                            if !OF_NO_USE.iter().any(|bad| p.contains(bad)) {
-                                local.push((low_name, p, is_dir));
-                            }
-                            if is_dir && depth < MAX_DEPTH {
-                                queue.push_back((path, depth + 1));
-                            }
-                        }
-                    }
-                    local
-                })
-            })
-            .collect();
-        let mut all = Vec::new();
-        for h in handles {
-            if let Ok(mut part) = h.join() {
-                all.append(&mut part);
-            }
-        }
-        if let Ok(mut guard) = index().lock() {
-            *guard = all;
-        }
-    });
+    crate::zunolook::warm();
 }
 
-/// Fast instant search over the in-memory multi-drive index (<2 ms once warmed).
+/// Instant search over the native ZunoLook multi-drive index.
 pub fn walk_drives(query: &str, max: usize, seen: &[String], keep_going: &impl Fn() -> bool) -> Vec<Hit> {
-    warm_index();
-    let words: Vec<String> = query.split_whitespace().map(|w| w.replace(['"', '*', '(', ')', ':'], "").to_ascii_lowercase()).filter(|w| !w.is_empty()).collect();
-    if words.is_empty() || max == 0 {
-        return vec![];
-    }
-    let Ok(guard) = index().lock() else { return vec![] };
-    let mut out = vec![];
-    for (low_name, p, is_dir) in guard.iter() {
-        if out.len() >= max || !keep_going() {
-            break;
-        }
-        if words.iter().all(|w| low_name.contains(w.as_str())) && !seen.iter().any(|s| s.eq_ignore_ascii_case(p)) && !out.iter().any(|h: &Hit| h.path.eq_ignore_ascii_case(p)) {
-            let name = std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| low_name.clone());
-            out.push(Hit { name, path: p.clone(), folder: *is_dir });
-        }
-    }
-    out
+    crate::zunolook::query(query, max, seen, keep_going)
 }
 
 fn home() -> Option<String> {
