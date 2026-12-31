@@ -80,8 +80,7 @@ pub fn can_reply(xml: &str) -> bool {
     false
 }
 
-/// Whether the sender looks like a messaging app where quick replies make sense even when
-/// Windows omits `<actions>` (for example from the fallback API or certain desktop builds).
+/// Whether the sender is a chat/messaging app where inline quick replies belong.
 pub fn is_messaging_app(aumid: &str, app: &str) -> bool {
     let a = aumid.to_ascii_lowercase();
     let n = app.to_ascii_lowercase();
@@ -95,17 +94,15 @@ pub fn is_messaging_app(aumid: &str, app: &str) -> bool {
         "slack",
         "instagram",
         "skype",
-        "messages",
         "yourphone",
         "phonelink",
         "phone link",
         "snapchat",
         "wechat",
         "viber",
-        "line",
         "zapfast",
     ];
-    KNOWN.iter().any(|k| a.contains(k) || n.contains(k))
+    KNOWN.iter().any(|k| a.contains(k) || n.contains(k)) || n == "messages" || n == "line" || a.contains("naver.line")
 }
 
 /// Short recommended replies for a basic message notification.
@@ -275,6 +272,9 @@ mod tests {
         assert!(!can_reply(r#"<toast><actions><input id="s" type="selection"/></actions></toast>"#));
         assert!(is_messaging_app("5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp"));
         assert!(!is_messaging_app("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Notepad"));
+        assert!(!is_messaging_app("com.example.online.app", "Timeline"));
+        assert!(!is_messaging_app("Microsoft.Windows.SystemMessages", "System Messages"));
+        assert!(is_messaging_app("jp.naver.line.win", "LINE"));
         assert_eq!(quick_replies("Sam", "Where are you?")[0], "On my way!");
         assert_eq!(quick_replies("Sam", "Thanks a lot!")[0], "You're welcome!");
         assert_eq!(quick_replies("Sam", "Can you send it?")[0], "Yes");

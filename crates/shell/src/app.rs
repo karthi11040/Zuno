@@ -372,7 +372,9 @@ impl App {
         // Run UI-critical ticks immediately; defer network/background feeds so the bar appears fast on boot.
         a.at(Tick::Minute, now);
         a.at(Tick::Look, now);
-        for t in [Tick::Weather, Tick::Calendars, Tick::Github, Tick::Currency, Tick::Limits] {
+        a.at(Tick::Github, now);
+        a.at(Tick::Currency, now);
+        for t in [Tick::Weather, Tick::Calendars, Tick::Limits] {
             a.after(t, 4_000);
         }
         a.after(Tick::Trim, 8_000);
@@ -728,13 +730,13 @@ impl App {
                     // The year on show is the one to keep up to date.
                     let year = (self.st.github_year < self.st.today().y).then_some(self.st.github_year);
                     jobs::github(&self.link, &self.st.cfg.feeds.github, year);
-                    self.after(Tick::Github, 60 * 60_000);
+                    self.after(Tick::Github, 15_000);
                 }
             }
             Tick::Currency => {
                 if self.st.cfg.bar.order.contains(&Island::Currency) {
                     jobs::currency(&self.link, &self.st.cfg.feeds.currency_from);
-                    self.after(Tick::Currency, 5 * 60_000);
+                    self.after(Tick::Currency, 15_000);
                 }
             }
             Tick::Limits => {
@@ -2119,7 +2121,7 @@ impl App {
             }
         }
         if self.st.cfg.alerts.in_pill && !self.quiet() {
-            let replyable = self.st.cfg.alerts.quick_reply && n.id != 0 && (n.can_reply || zuno_core::toast::is_messaging_app(&n.aumid, &n.app));
+            let replyable = self.st.cfg.alerts.quick_reply && n.id != 0 && zuno_core::toast::is_messaging_app(&n.aumid, &n.app);
             let hold = if replyable { secs.max(Duration::from_secs(20)) } else { secs };
             self.st.toast = Some(Toast { note: n, until: Instant::now() + hold, to: To::Sender, reply_open: replyable });
             self.dirty |= topic::NOTES;

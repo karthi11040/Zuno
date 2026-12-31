@@ -112,7 +112,7 @@ pub fn pill_height(st: &State, sh: &Shared) -> f32 {
     }
 }
 fn toast_can_reply(st: &State, n: &zuno_platform::notify::Note) -> bool {
-    st.cfg.alerts.quick_reply && n.id != 0 && (n.can_reply || zuno_core::toast::is_messaging_app(&n.aumid, &n.app))
+    st.cfg.alerts.quick_reply && n.id != 0 && zuno_core::toast::is_messaging_app(&n.aumid, &n.app)
 }
 /// How wide a notification's words are, and how high its whole body gets.
 fn toast_text(sh: &Shared, title: &str, body: &str) -> (f32, f32) {
