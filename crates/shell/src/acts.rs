@@ -234,7 +234,28 @@ impl App {
                 self.genie_minimize(h);
             }
             Act::CloseWindow(h) => {
-                wins::close(h);
+                // Closing does not generate Windows' minimize notification,
+                // so capture the live window explicitly before the GPU Genie
+                // animation starts.
+                if let Some(scale) = self
+                    .st
+                    .wins
+                    .iter()
+                    .find(|w| w.hwnd == h)
+                    .and_then(|w| self.screens.iter().find(|s| s.m.id == w.monitor))
+                    .map(|s| s.scale)
+                {
+                    crate::genie::snapshot_if_visible(h, scale);
+                }
+                let animated = self.play_genie(h, false);
+                if animated {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(280));
+                        wins::close(h);
+                    });
+                } else {
+                    wins::close(h);
+                }
                 self.switch_all.retain(|&x| x != h);
                 if self.st.switch.contains(&h) {
                     self.st.switch.retain(|&x| x != h);
@@ -566,6 +587,16 @@ impl App {
                 self.expect();
                 self.close_for_launch();
                 util::thread("open", move || util::reveal(&p));
+            }
+            Act::OpenCmd(dir) => {
+                self.expect();
+                self.close_for_launch();
+                util::thread("open-cmd", move || {
+                    use std::os::windows::process::CommandExt;
+                    let target = std::path::Path::new(&dir);
+                    let cwd = if target.is_dir() { target } else { target.parent().unwrap_or(target) };
+                    let _ = std::process::Command::new("cmd.exe").current_dir(cwd).creation_flags(0x0000_0010).spawn();
+                });
             }
             Act::Copy(t) => {
                 if self.copy(&t) {

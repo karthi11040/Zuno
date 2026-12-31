@@ -779,15 +779,15 @@ impl App {
     }
 
     /// Play the smooth macOS Genie minimize overlay for `h` toward its dock/taskbar icon.
-    pub fn play_genie(&mut self, h: isize, wait_first: bool) {
+    pub fn play_genie(&mut self, h: isize, wait_first: bool) -> bool {
         if self.game {
-            return;
+            return false;
         }
         if !crate::genie::allow_once(h, Duration::from_millis(280)) {
-            return;
+            return false;
         }
         let Some((dst, sc)) = self.genie_target(h) else {
-            return;
+            return false;
         };
         if crate::genie::play(h, dst, sc, wait_first) {
             self.last_genie = Some((h, Instant::now()));
@@ -804,7 +804,9 @@ impl App {
                 self.dock_hold_until = Some(Instant::now() + Duration::from_millis(850));
                 self.after(Tick::Look, 900);
             }
+            return true;
         }
+        false
     }
 
     /// Restore a minimized window from the dock: keep the real window hidden until the Genie
@@ -1133,6 +1135,14 @@ impl App {
                 self.tray_foreground(false);
                 self.collapse_lyrics();
                 let fg = wins::foreground();
+                // A taskbar window-preview panel must not remain composited
+                // over an external foreground window (for example Settings or
+                // Windows Defender). It otherwise appears as a pink/translucent
+                // artifact on maximized windows until the preview is closed.
+                let external = fg != 0 && !self.screens.iter().any(|s| s.input == fg || s.show == fg);
+                if external && matches!(self.panel(), Some(What::Windows(_))) {
+                    self.close(false);
+                }
                 if fg != 0 && !wins::is_desktop(fg) && !self.screens.iter().any(|s| s.input == fg || s.show == fg) {
                     let sc = self.screens.iter().find(|s| self.st.wins.iter().any(|w| w.hwnd == fg && w.monitor == s.m.id)).map_or(1.0, |s| s.scale);
                     os::util::thread("genie-snap", move || {
@@ -1612,35 +1622,10 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
-        self.keep_below_top();
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);
-            }
-        }
-    }
-    fn keep_below_top(&self) {
-        let c = &self.st.cfg;
-        let top = c.general.mac_layout || c.bar.edge == Edge::Top;
-        if self.run.trial || !c.bar.reserve_space || c.bar.hide != Hide::Never || !c.general.replace_taskbar || !top {
-            return;
-        }
-        for s in &self.screens {
-            if self.covered.contains(&s.m.id) {
-                continue;
-            }
-            let has_top = if c.general.mac_layout { s.side.shows(Island::Status) } else { s.side == Side::Here };
-            if !has_top {
-                continue;
-            }
-            let bar_h = if c.general.mac_layout { crate::layout::MENU_BAR } else { crate::layout::STRIP };
-            let min_top = s.m.y + (bar_h * s.scale).round() as i32;
-            let max_bottom = s.m.y + s.m.h;
-            for w in &self.st.wins {
-                if w.monitor == s.m.id && !w.minimized {
-                    wins::clamp_below_top(w.hwnd, s.m.id, min_top, max_bottom);
-                }
             }
         }
     }

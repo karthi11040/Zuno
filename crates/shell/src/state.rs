@@ -267,7 +267,10 @@ pub enum Act {
     ScreenDay(i64),
     GithubYear(i32),
     Url(String),
+    /// Reveal a file or folder in File Explorer.
     Reveal(String),
+    /// Open Command Prompt (`cmd.exe`) in the given directory.
+    OpenCmd(String),
     Copy(String),
     Town(Town),
     Set(Change),

@@ -87,6 +87,7 @@ pub fn install() -> Done {
         ("DisplayIcon", &path),
         ("InstallLocation", &home().to_string_lossy()),
         ("UninstallString", &format!("\"{path}\" --uninstall")),
+        ("QuietUninstallString", &format!("\"{path}\" --uninstall")),
     ] {
         util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v)?;
     }
@@ -166,6 +167,7 @@ pub fn ensure_registered() {
         ("DisplayIcon", &path),
         ("InstallLocation", &dir),
         ("UninstallString", &uninstall_cmd),
+        ("QuietUninstallString", &uninstall_cmd),
     ] {
         let _ = util::reg_set_text(HKEY_CURRENT_USER, REMOVE, k, v);
     }

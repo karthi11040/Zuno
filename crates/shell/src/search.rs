@@ -90,8 +90,59 @@ pub fn file_hit(f: &zuno_platform::files::Hit, query: &str) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let score = zuno_platform::zunolook::rank_hit(query, &f.name, &f.path, f.folder);
     let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), score);
-    h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
+    let cmd_dir = if f.folder { f.path.clone() } else { dir.clone() };
+    h.more = vec![
+        (g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())),
+        (g::TERMINAL, tr("Open in Command Prompt"), Act::OpenCmd(cmd_dir)),
+        (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone())),
+    ];
     h
+}
+
+/// Detect a pasted or typed Windows path (e.g. `D:\download\zuno\target`) and offer opening the
+/// folder/file directly or launching Command Prompt there. Falls back to the nearest existing
+/// parent folder if the leaf directory doesn't exist.
+fn path_hit(q: &str) -> Option<Hit> {
+    let raw = q.trim().trim_matches('"').trim_matches('\'').trim();
+    let bytes = raw.as_bytes();
+    let is_drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes.len() == 2 || matches!(bytes[2], b'\\' | b'/'));
+    let is_unc = raw.starts_with(r"\\");
+    if !is_drive && !is_unc {
+        return None;
+    }
+    let norm = raw.replace('/', "\\");
+    let norm = if norm.len() == 2 && is_drive { format!(r"{norm}\") } else { norm };
+    let path = std::path::Path::new(&norm);
+    if path.exists() {
+        let is_dir = path.is_dir();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| norm.clone());
+        let parent = path.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| norm.clone());
+        let cmd_dir = if is_dir { norm.clone() } else { parent.clone() };
+        let mut h = hit(&name, &norm, IconRef::File(norm.clone()), if is_dir { tr("Folder") } else { tr("File") }, Act::Url(norm.clone()), 995);
+        h.more = if is_dir {
+            vec![(g::TERMINAL, tr("Open in Command Prompt"), Act::OpenCmd(cmd_dir)), (g::COPY, tr("Copy the path"), Act::Copy(norm))]
+        } else {
+            vec![
+                (g::FOLDER, tr("Open file location"), Act::Reveal(norm.clone())),
+                (g::TERMINAL, tr("Open in Command Prompt"), Act::OpenCmd(cmd_dir)),
+                (g::COPY, tr("Copy the path"), Act::Copy(norm)),
+            ]
+        };
+        return Some(h);
+    }
+    // Walk up to the nearest existing parent folder so a deleted/typo'd subfolder is still useful.
+    let mut cur = path.parent();
+    while let Some(p) = cur {
+        if p.exists() && p.is_dir() {
+            let dir = p.to_string_lossy().into_owned();
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| dir.clone());
+            let mut h = hit(&name, &dir, IconRef::File(dir.clone()), tr("Folder"), Act::Url(dir.clone()), 980);
+            h.more = vec![(g::TERMINAL, tr("Open in Command Prompt"), Act::OpenCmd(dir.clone())), (g::COPY, tr("Copy the path"), Act::Copy(dir))];
+            return Some(h);
+        }
+        cur = p.parent();
+    }
+    None
 }
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
@@ -101,6 +152,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         return vec![];
     }
     let mut v = vec![];
+    if let Some(p) = path_hit(q) {
+        v.push(p);
+    }
     if let Some(x) = calc::eval(q) {
         let s = calc::show(x);
         v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));

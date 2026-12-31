@@ -104,6 +104,7 @@ pub mod g {
     pub const PICKER: char = '\u{EF3C}';
     pub const ACCESS: char = '\u{E776}';
     pub const EDIT: char = '\u{E70F}';
+    pub const TERMINAL: char = '\u{E756}';
     pub const REPLY: char = '\u{E97A}';
     pub const SEND: char = '\u{E724}';
     pub const KEY: char = '\u{E8D7}';

@@ -27,6 +27,7 @@ mod win;
 
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+use windows::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
 use windows::Win32::UI::HiDpi::*;
 use zuno_platform::{taskbar, util};
 
@@ -39,8 +40,9 @@ const HELP: &str = "zuno [option]
   --uninstall   remove that copy
   --version";
 
-/// How long to wait for Explorer where there is nothing else to do.
-const PATIENCE: Duration = Duration::from_secs(2);
+/// Do not hold startup behind Explorer. The taskbar guard can restore it later
+/// if Explorer is still coming up, while Zuno's UI starts immediately.
+const PATIENCE: Duration = Duration::ZERO;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,7 +50,12 @@ fn main() {
     let first = arg(0);
     if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
         // A program without a console can still write to the one it was started from.
-        let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        // Attaching a console can replace the stdout pipe supplied by an
+        // updater. Preserve redirected output so --version can be verified.
+        let stdout = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+        if stdout.is_err() || stdout.is_ok_and(|h| h.is_invalid()) {
+            let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+        }
     }
     let end = |r: windows::core::Result<()>| {
         if let Err(e) = r {

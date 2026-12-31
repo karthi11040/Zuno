@@ -102,7 +102,7 @@ pub fn pill_height(st: &State, sh: &Shared) -> f32 {
         Some(t) => {
             let base = toast_text(sh, &t.note.title, &t.note.body).1 + 44.0;
             if toast_can_reply(st, &t.note) {
-                base + if t.reply_open { 70.0 } else { 34.0 }
+                base + if t.reply_open { 92.0 } else { 34.0 }
             } else {
                 base
             }
@@ -1474,6 +1474,9 @@ fn pill(f: &mut Flow, st: &State) {
                     let mut y = r.y + head_h - 4.0;
                     if reply_open {
                         let input_r = rect(r.x, y, r.w - 38.0, 28.0);
+                        let input = ui.spot(input_r, tr("Type a reply…"), 0.0, Act::Field(Field::NoteReply));
+                        input.role = Role::Field;
+                        input.glow = None;
                         ui.edit(input_r, Field::NoteReply, tr("Type a reply…"), 12.0);
                         let send_r = rect(r.right() - 32.0, y, 28.0, 28.0);
                         ui.p.fill(send_r, 8.0, c.accent);

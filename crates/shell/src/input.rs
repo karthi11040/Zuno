@@ -299,7 +299,10 @@ impl App {
                 // From one app to the next without waiting.
                 (Some(_), Some(What::Windows(_))) => {
                     self.cancel(Tick::Unhover);
-                    self.after(Tick::Tip, 60);
+                    // Give the pointer time to settle on the next taskbar
+                    // icon before replacing the live preview. A very short
+                    // delay makes previews flicker while crossing icons.
+                    self.after(Tick::Tip, 140);
                 }
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),

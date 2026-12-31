@@ -3,6 +3,17 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Zuno: what they will notice, in plain words.
 
+## 1.0.3
+
+### Fixes
+
+- Keep maximized windows stable while Zuno starts and reserves the top bar.
+- Preserve version output during update verification.
+- Make notification replies clickable and keep their controls visible.
+- Smooth taskbar preview switching and animate window closing with the GPU.
+- Improve startup and Windows Installed Apps registration.
+- Open Windows paths directly from Start Search and launch Command Prompt in their folders.
+
 ## 1.0.0
 
 Smooth is now called Zuno.

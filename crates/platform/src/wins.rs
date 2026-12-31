@@ -329,7 +329,9 @@ pub fn clamp_below_top(h: isize, monitor: isize, min_top: i32, max_bottom: i32) 
         }
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
         let zoomed = IsZoomed(w).as_bool();
-        if is_fullscreen_window(&class(w), style, zoomed, r, info.rcMonitor) {
+        // The registered appbar defines the maximized work area. Forcing another
+        // restore/maximize cycle here can retrigger layout on every window update.
+        if zoomed || is_fullscreen_window(&class(w), style, zoomed, r, info.rcMonitor) {
             return false;
         }
         let mut q = r;
@@ -348,11 +350,6 @@ pub fn clamp_below_top(h: isize, monitor: isize, min_top: i32, max_bottom: i32) 
             c.retain(|_, t| t.elapsed() < Duration::from_secs(5));
             c.insert(h, Instant::now());
         });
-        if zoomed && info.rcWork.top >= min_top {
-            let _ = ShowWindowAsync(w, SW_SHOWNORMAL);
-            let _ = ShowWindowAsync(w, SW_SHOWMAXIMIZED);
-            return true;
-        }
         let work_bottom = info.rcWork.bottom.min(max_bottom).max(min_top + 1);
         let Some(target) = clamp_top(from(r), edges, min_top as f32, work_bottom as f32) else {
             return false;
