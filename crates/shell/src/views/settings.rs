@@ -604,9 +604,22 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::About => {
             l.section(zuno_core::APP);
+            let repo = format!("https://github.com/{}", zuno_core::release::REPO);
+            let ver = Version::own().to_string();
+            let sys = format!("Windows ({})", std::env::consts::ARCH);
+            let bug_url = format!("{repo}/issues/new?template=bug_report.yml&version={}&system={}", url_encode(&ver), url_encode(&sys));
+            l.button(tr("Star it on GitHub"), tr("If Zuno is useful to you, it helps others find it."), tr("Open"), Act::Url(repo.clone()));
             if let Some(url) = zuno_core::COFFEE {
                 l.button(tr("Buy me a coffee"), tr("If Zuno is useful to you"), tr("Open"), Act::Url(url.into()));
             }
+            l.button(
+                tr("Report a bug"),
+                tr("The version and system details are added to the form; you see and can change them before sending."),
+                tr("Open"),
+                Act::Url(bug_url),
+            );
+            l.button(tr("Suggest something"), "", tr("Open"), Act::Url(format!("{repo}/issues/new?template=feature_request.yml")));
+            l.button(tr("Release notes"), "", tr("Open"), Act::Url(format!("{repo}/releases")));
             let u = &st.update;
             let title = format!("{} {}", tr("Version"), Version::own());
             let last = || u.looked.map_or(String::new(), |t| format!("{} {}", tr("looked at"), st.clock(minutes(t))));
@@ -665,4 +678,16 @@ fn accent(l: &mut List) {
 fn short_url(u: &str) -> String {
     let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
     format!("{host}/…")
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }

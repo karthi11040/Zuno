@@ -401,15 +401,24 @@ fn github(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(12.0);
     let weeks = 24;
-    let first = end.week_start(st.cfg.general.week_starts_monday).add(-(weeks - 1) * 7);
+    let monday = st.cfg.general.week_starts_monday;
+    let year_start = Date::new(y, 1, 1).week_start(monday);
+    let rolling_start = end.week_start(monday).add(-(weeks - 1) * 7);
+    let first = if rolling_start.days() < year_start.days() { year_start } else { rolling_start };
     let cell = (a.w + 3.0) / weeks as f32;
     let mut boxes = vec![];
-    for d in &st.github {
-        let n = d.0.days() - first.days();
-        if n >= 0 && d.0 <= end {
-            let at = rect(a.x + (n / 7) as f32 * cell, a.y + (n % 7) as f32 * cell, cell, cell);
-            ui.p.fill(rect(at.x, at.y, cell - 3.0, cell - 3.0), 3.4, level_color(&c, d.1));
-            boxes.push((at, d.0, d.2));
+    for w in 0..weeks {
+        for dow in 0..7i64 {
+            let day = first.add(w * 7 + dow);
+            if day.y == y && day <= Date::new(y, 12, 31) {
+                let at = rect(a.x + w as f32 * cell, a.y + dow as f32 * cell, cell, cell);
+                let found = st.github.iter().find(|d| d.0 == day && d.0 <= end);
+                let level = found.map_or(0, |d| d.1);
+                ui.p.fill(rect(at.x, at.y, cell - 3.0, cell - 3.0), 3.4, level_color(&c, level));
+                if let Some(d) = found {
+                    boxes.push((at, d.0, d.2));
+                }
+            }
         }
     }
     let area = rect(a.x, a.y, a.w, 7.0 * cell);

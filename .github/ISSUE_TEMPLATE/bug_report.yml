@@ -1,0 +1,42 @@
+name: Bug report
+description: Report a problem or unexpected behavior in Zuno
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can someone reproduce this issue?
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See error
+    validations:
+      required: false
+  - type: input
+    id: version
+    attributes:
+      label: Zuno version
+      placeholder: e.g. 1.0.4
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System details
+      placeholder: e.g. Windows 11 (x86_64)
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or extra context
+    validations:
+      required: false
